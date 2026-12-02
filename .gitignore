@@ -1,0 +1,18 @@
+# Compiled Windows binaries (built automatically by GitHub Actions on Release)
+*.exe
+*.pdb
+*.lnk
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.vs/
+*.user
+*.suo

@@ -1,0 +1,60 @@
+name: Build & Release Ezhuth (Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python for automated layout tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Pillow for icon verification
+        run: python -m pip install --quiet pillow
+
+      - name: Run Ezhuth verification test suite
+        run: python tests/test_ezhuth.py
+
+      - name: Compile Ezhuth.exe and EzhuthEditor.exe (.NET Framework 4.x)
+        shell: cmd
+        run: |
+          set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:Ezhuth.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\Ezhuth.cs
+          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:EzhuthEditor.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthEditor.cs
+
+      - name: Package standalone Windows release ZIP
+        shell: pwsh
+        run: |
+          $stage = "release_stage\Ezhuth"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Path Ezhuth.exe, EzhuthEditor.exe, Ezhuth.exe.config, EzhuthEditor.exe.config, Ezhuth.ico, Ezhuth.svg, Ezhuth.png, BASE.INI, *.ini, Ignore.txt, UnicodetoASCIIML.txt, Script.pdf, Inscript.pdf, install_ezhuth.bat, build_exe.bat, ezhuth.bat, uninstall_ezhuth.bat, install_more_fonts.ps1, README.md, LICENSE -Destination $stage -Force
+          Copy-Item -Path convertor, fonts, src -Destination $stage -Recurse -Force
+          Compress-Archive -Path "release_stage\Ezhuth" -DestinationPath "Ezhuth-Windows-Standalone.zip" -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ezhuth-Windows-Standalone
+          path: Ezhuth-Windows-Standalone.zip
+
+      - name: Publish GitHub Release (on version tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Ezhuth-Windows-Standalone.zip
+          generate_release_notes: true

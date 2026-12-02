@@ -1,0 +1,172 @@
+{
+  "app": "Ezhuth (എഴുത്ത്)",
+  "version": "1.1.0",
+  "icon": "Ezhuth.ico",
+  "bundled_offline_fonts": {
+    "malayalam": [
+      {
+        "family": "Manjari",
+        "files": [
+          "fonts/malayalam/Manjari-Regular.otf",
+          "fonts/malayalam/Manjari-Bold.otf",
+          "fonts/malayalam/Manjari-Thin.otf"
+        ],
+        "license": "SIL Open Font License 1.1 (SMC)",
+        "style": "Popular Modern Rounded Malayalam Sans-Serif"
+      },
+      {
+        "family": "Gayathri",
+        "files": [
+          "fonts/malayalam/Gayathri-Regular.otf",
+          "fonts/malayalam/Gayathri-Bold.otf",
+          "fonts/malayalam/Gayathri-Thin.otf"
+        ],
+        "license": "SIL Open Font License 1.1 (SMC)",
+        "style": "Clean Geometric Malayalam Display & Body"
+      },
+      {
+        "family": "Meera",
+        "files": [
+          "fonts/malayalam/Meera-Regular.ttf"
+        ],
+        "license": "SIL Open Font License 1.1 (SMC)",
+        "style": "Traditional Malayalam Editorial Script"
+      },
+      {
+        "family": "Rachana",
+        "files": [
+          "fonts/malayalam/Rachana-Regular.ttf",
+          "fonts/malayalam/Rachana-Bold.ttf"
+        ],
+        "license": "GPLv3+ with Font Exception (SMC)",
+        "style": "Traditional Orthography (Thanima) Malayalam"
+      },
+      {
+        "family": "Noto Sans Malayalam",
+        "files": [
+          "fonts/malayalam/NotoSansMalayalam-Regular.ttf",
+          "fonts/malayalam/NotoSansMalayalam-Bold.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Modern Sans-Serif (Clean UI & Broadcast Scripts)"
+      },
+      {
+        "family": "Noto Serif Malayalam",
+        "files": [
+          "fonts/malayalam/NotoSerifMalayalam-Regular.ttf",
+          "fonts/malayalam/NotoSerifMalayalam-Bold.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Traditional Editorial Serif (Print & Publishing)"
+      }
+    ],
+    "english": [
+      {
+        "family": "Inter",
+        "files": [
+          "fonts/english/Inter-Regular.otf",
+          "fonts/english/Inter-Bold.otf",
+          "fonts/english/Inter-Italic.otf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Modern UI Sans-Serif"
+      },
+      {
+        "family": "Noto Sans",
+        "files": [
+          "fonts/english/NotoSans-Regular.ttf",
+          "fonts/english/NotoSans-Bold.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Neutral Sans-Serif"
+      },
+      {
+        "family": "Noto Serif",
+        "files": [
+          "fonts/english/NotoSerif-Regular.ttf",
+          "fonts/english/NotoSerif-Bold.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Editorial Serif"
+      },
+      {
+        "family": "Noto Sans Mono",
+        "files": [
+          "fonts/english/NotoSansMono-Regular.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Monospace"
+      },
+      {
+        "family": "Liberation Sans",
+        "files": [
+          "fonts/english/LiberationSans-Regular.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Metric-compatible Arial Alternative"
+      },
+      {
+        "family": "Liberation Serif",
+        "files": [
+          "fonts/english/LiberationSerif-Regular.ttf"
+        ],
+        "license": "SIL Open Font License 1.1",
+        "style": "Metric-compatible Times New Roman Alternative"
+      },
+      {
+        "family": "DejaVu Sans",
+        "files": [
+          "fonts/english/DejaVuSans.ttf"
+        ],
+        "license": "Bitstream Vera / Public Domain",
+        "style": "Wide-Unicode Sans-Serif"
+      },
+      {
+        "family": "DejaVu Serif",
+        "files": [
+          "fonts/english/DejaVuSerif.ttf"
+        ],
+        "license": "Bitstream Vera / Public Domain",
+        "style": "Wide-Unicode Serif"
+      }
+    ]
+  },
+  "optional_online_malayalam_fonts": [
+    {
+      "family": "Chilanka",
+      "source": "Swathanthra Malayalam Computing (SMC)",
+      "license": "SIL OFL 1.1",
+      "url": "https://smc.org.in/fonts/chilanka/"
+    },
+    {
+      "family": "Dyuthi",
+      "source": "Swathanthra Malayalam Computing (SMC)",
+      "license": "GPLv3+ with Font Exception",
+      "url": "https://smc.org.in/fonts/dyuthi/"
+    },
+    {
+      "family": "Keraleeyam",
+      "source": "Swathanthra Malayalam Computing (SMC)",
+      "license": "SIL OFL 1.1",
+      "url": "https://smc.org.in/fonts/keraleeyam/"
+    },
+    {
+      "family": "AnjaliOldLipi",
+      "source": "Swathanthra Malayalam Computing (SMC)",
+      "license": "SIL OFL 1.1",
+      "url": "https://smc.org.in/fonts/anjalioldlipi/"
+    },
+    {
+      "family": "Anek Malayalam",
+      "source": "Google Fonts",
+      "license": "SIL OFL 1.1",
+      "url": "https://fonts.google.com/specimen/Anek+Malayalam"
+    },
+    {
+      "family": "Tiro Malayalam",
+      "source": "Google Fonts",
+      "license": "SIL OFL 1.1",
+      "url": "https://fonts.google.com/specimen/Tiro+Malayalam"
+    }
+  ]
+}
