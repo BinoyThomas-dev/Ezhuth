@@ -34,8 +34,8 @@ jobs:
         shell: cmd
         run: |
           set "CSC=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:Ezhuth.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\Ezhuth.cs
-          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:EzhuthEditor.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthEditor.cs
+          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:Ezhuth.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthFeatures.cs src\Ezhuth.cs
+          "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:EzhuthEditor.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthFeatures.cs src\EzhuthEditor.cs
 
       - name: Package standalone Windows release ZIP
         shell: pwsh
@@ -43,7 +43,7 @@ jobs:
           $stage = "release_stage\Ezhuth"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -Path Ezhuth.exe, EzhuthEditor.exe, Ezhuth.exe.config, EzhuthEditor.exe.config, Ezhuth.ico, Ezhuth.svg, Ezhuth.png, BASE.INI, *.ini, Ignore.txt, UnicodetoASCIIML.txt, Script.pdf, Inscript.pdf, install_ezhuth.bat, build_exe.bat, ezhuth.bat, uninstall_ezhuth.bat, install_more_fonts.ps1, README.md, LICENSE -Destination $stage -Force
-          Copy-Item -Path convertor, fonts, src -Destination $stage -Recurse -Force
+          Copy-Item -Path convertor, dict, fonts, src -Destination $stage -Recurse -Force
           Compress-Archive -Path "release_stage\Ezhuth" -DestinationPath "Ezhuth-Windows-Standalone.zip" -Force
 
       - name: Upload build artifact

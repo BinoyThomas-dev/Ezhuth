@@ -1,0 +1,4 @@
+# User custom dictionary words (one word per line)
+എഴുത്ത്
+Ezhuth
+Binoy

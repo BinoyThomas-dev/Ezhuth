@@ -1,8 +1,10 @@
-// Ezhuth (എഴുത്ത്) v1.4.3 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
+// Ezhuth (എഴുത്ത്) v1.5.0 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
 // Developed by Binoy Thomas | Open Source Software (MIT License)
-// Fixes in v1.4.3:
-// - Full DPI-proportional scaling (100% / 125% / 150% / 200%) for floating bar, chrome buttons, and About dialog
-// - Zero text clipping on 'Help' menu, Malayalam title, Minimize/Close buttons, and About dialog
+// New in v1.5.0:
+// - Per-App Language Memory (auto-remembers Malayalam vs English per app window)
+// - Global Quick Snippets / Text Expander (type ;krl + Space -> കേരളം anywhere on Windows)
+// - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
+// - Live Toggleable On-Screen Mini Keymap (F12)
 
 using System;
 using System.Collections.Generic;
@@ -70,6 +72,7 @@ namespace Ezhuth
         private const int VK_F1 = 0x70;
         private const int VK_F2 = 0x71;
         private const int VK_F4 = 0x73;
+        private const int VK_F12 = 0x7B;
         private const int VK_LSHIFT = 0xA0;
         private const int VK_RSHIFT = 0xA1;
 
@@ -159,6 +162,9 @@ namespace Ezhuth
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -170,6 +176,7 @@ namespace Ezhuth
 
         private readonly string _appDir;
         private readonly KeyboardLayoutEngine _engine;
+        private readonly SnippetStore _snippets;
         private readonly NotifyIcon _trayIcon;
         private readonly LowLevelKeyboardProc _hookProc;
         private readonly Icon _baseAppIcon;
@@ -177,6 +184,14 @@ namespace Ezhuth
         private readonly float _dpiScale;
         private IntPtr _hookId = IntPtr.Zero;
         private IntPtr _lastForegroundHwnd = IntPtr.Zero;
+        private string _lastProcessName = string.Empty;
+
+        // Per-App Language Memory + Global Snippet Buffer
+        private bool _perAppMemoryEnabled = true;
+        private bool _snippetsEnabled = true;
+        private readonly Dictionary<string, bool> _appLangMemory = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private readonly StringBuilder _snippetBuf = new StringBuilder();
+        private Form _keymapPopup = null;
 
         private bool _isActive = true;
         private bool _lShiftDown = false;
@@ -190,6 +205,8 @@ namespace Ezhuth
         private Label _lblBadge;
         private ToolStripMenuItem _mnuFileToggle;
         private ToolStripMenuItem _mnuAlwaysOnTop;
+        private ToolStripMenuItem _mnuPerAppMemory;
+        private ToolStripMenuItem _mnuSnippetsToggle;
         private ToolStripMenuItem _trayToggleItem;
         private readonly List<ToolStripMenuItem> _layoutMenuItems = new List<ToolStripMenuItem>();
 
@@ -218,27 +235,19 @@ namespace Ezhuth
 
         private static float GetSystemDpiScale()
         {
-            try
-            {
-                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
-                {
-                    if (g.DpiX > 0) return g.DpiX / 96f;
-                }
-            }
-            catch { }
+            try { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) { if (g.DpiX > 0) return g.DpiX / 96f; } } catch { }
             return 1.0f;
         }
 
-        private int S(int px)
-        {
-            return (int)Math.Round(px * _dpiScale);
-        }
+        private int S(int px) { return (int)Math.Round(px * _dpiScale); }
 
         public EzhuthFloatingForm()
         {
             _dpiScale = GetSystemDpiScale();
             _appDir = AppDomain.CurrentDomain.BaseDirectory;
             _engine = new KeyboardLayoutEngine();
+            _snippets = new SnippetStore();
+            _snippets.Load(Path.Combine(_appDir, "snippets.ini"));
             _logoImage = LoadLogoImage(_appDir);
             _baseAppIcon = LoadAppIcon(_appDir, _logoImage);
 
@@ -246,15 +255,16 @@ namespace Ezhuth
             string cfgLayout = ConfigurationManager.AppSettings["DefaultLayout"];
             string cfgShortcut = ConfigurationManager.AppSettings["DefaultShortcut"];
             string cfgStartActive = ConfigurationManager.AppSettings["StartActive"];
+            string cfgPerApp = ConfigurationManager.AppSettings["PerAppMemory"];
 
             if (!string.IsNullOrEmpty(cfgLang)) _currentLang = cfgLang;
             if (!string.IsNullOrEmpty(cfgLayout)) _currentLayout = cfgLayout;
             if (string.Equals(cfgStartActive, "N", StringComparison.OrdinalIgnoreCase)) _isActive = false;
+            if (string.Equals(cfgPerApp, "N", StringComparison.OrdinalIgnoreCase)) _perAppMemoryEnabled = false;
             _toggleVk = ParseToggleKey(cfgShortcut);
 
             LoadSelectedLayout(_currentLang, _currentLayout);
 
-            // DPI-scaled compact aesthetic floating bar (355 x 58 logical px -> scales cleanly to any Windows DPI!)
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             TopMost = true;
@@ -267,7 +277,6 @@ namespace Ezhuth
             MenuStrip mainMenu = BuildMainMenuBar();
             mainMenu.Dock = DockStyle.Fill;
 
-            // Compute exact required width & height based on DPI and actual MenuStrip preferred size
             int headerH = S(34);
             int menuH = Math.Max(S(28), mainMenu.GetPreferredSize(Size.Empty).Height + S(4));
             int minBarW = S(410);
@@ -280,10 +289,7 @@ namespace Ezhuth
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Left + (wa.Width - barW) / 2, wa.Top + S(12));
 
-            // Gradient header bar with docked Minimize/Close buttons so nothing EVER clips at any DPI
-            _headerPanel = new Panel();
-            _headerPanel.Dock = DockStyle.Top;
-            _headerPanel.Height = headerH;
+            _headerPanel = new Panel() { Dock = DockStyle.Top, Height = headerH };
             _headerPanel.Paint += OnHeaderPaint;
             _headerPanel.MouseDown += OnHeaderDrag;
 
@@ -295,35 +301,34 @@ namespace Ezhuth
             btnMin.Dock = DockStyle.Right;
             btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
 
-            Panel badgeHost = new Panel();
-            badgeHost.Dock = DockStyle.Right;
-            badgeHost.Width = S(104);
-            badgeHost.BackColor = Color.Transparent;
-            badgeHost.Padding = new Padding(S(2), S(5), S(6), S(5));
+            Panel badgeHost = new Panel() { Dock = DockStyle.Right, Width = S(104), BackColor = Color.Transparent, Padding = new Padding(S(2), S(5), S(6), S(5)) };
             badgeHost.MouseDown += OnHeaderDrag;
 
-            _lblBadge = new Label();
-            _lblBadge.Text = "ML • Script";
-            _lblBadge.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
-            _lblBadge.ForeColor = Color.FromArgb(10, 47, 87);
-            _lblBadge.BackColor = Color.FromArgb(255, 233, 168);
-            _lblBadge.Dock = DockStyle.Fill;
-            _lblBadge.TextAlign = ContentAlignment.MiddleCenter;
-            _lblBadge.Cursor = Cursors.Hand;
+            _lblBadge = new Label()
+            {
+                Text = "ML • Script",
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(10, 47, 87),
+                BackColor = Color.FromArgb(255, 233, 168),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor = Cursors.Hand
+            };
             _lblBadge.Click += delegate { ToggleActive(); };
             badgeHost.Controls.Add(_lblBadge);
 
-            _lblTitle = new Label();
-            _lblTitle.Text = "Ezhuth (എഴുത്ത്)";
-            _lblTitle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            _lblTitle.ForeColor = Color.White;
-            _lblTitle.BackColor = Color.Transparent;
-            _lblTitle.Dock = DockStyle.Fill;
-            _lblTitle.Padding = new Padding(S(30), 0, 0, 0);
-            _lblTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _lblTitle = new Label()
+            {
+                Text = "Ezhuth (എഴുത്ത്)",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.Transparent,
+                Dock = DockStyle.Fill,
+                Padding = new Padding(S(30), 0, 0, 0),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
             _lblTitle.MouseDown += OnHeaderDrag;
 
-            // Add docked controls in reverse right-to-left order, then Fill title last
             _headerPanel.Controls.Add(_lblTitle);
             _headerPanel.Controls.Add(badgeHost);
             _headerPanel.Controls.Add(btnMin);
@@ -340,7 +345,6 @@ namespace Ezhuth
             _trayIcon.DoubleClick += delegate { RestoreFloatingBar(); };
 
             FormClosing += delegate { CleanupHookAndTray(); };
-
             UpdateStatusDisplay();
 
             _hookProc = HookCallback;
@@ -356,11 +360,7 @@ namespace Ezhuth
             string pngPath = Path.Combine(appDir, "Ezhuth.png");
             if (File.Exists(pngPath))
             {
-                try
-                {
-                    using (FileStream fs = new FileStream(pngPath, FileMode.Open, FileAccess.Read))
-                        return new Bitmap(Image.FromStream(fs));
-                }
+                try { using (FileStream fs = new FileStream(pngPath, FileMode.Open, FileAccess.Read)) return new Bitmap(Image.FromStream(fs)); }
                 catch { }
             }
             return null;
@@ -369,10 +369,7 @@ namespace Ezhuth
         private static Icon LoadAppIcon(string appDir, Image fallbackLogo)
         {
             string icoPath = Path.Combine(appDir, "Ezhuth.ico");
-            if (File.Exists(icoPath))
-            {
-                try { return new Icon(icoPath); } catch { }
-            }
+            if (File.Exists(icoPath)) { try { return new Icon(icoPath); } catch { } }
             if (fallbackLogo != null)
             {
                 try
@@ -427,9 +424,7 @@ namespace Ezhuth
                 e.Graphics.DrawImage(_logoImage, new Rectangle(S(6), y, sz, sz));
             }
             using (Pen goldPen = new Pen(Color.FromArgb(244, 183, 64), 1.5f))
-            {
                 e.Graphics.DrawLine(goldPen, 0, r.Height - 1, r.Width, r.Height - 1);
-            }
         }
 
         private void OnHeaderDrag(object sender, MouseEventArgs e)
@@ -505,12 +500,27 @@ namespace Ezhuth
                 {
                     LoadSelectedLayout(k.Lang, k.Layout);
                     _isActive = !string.Equals(k.Lang, "English", StringComparison.OrdinalIgnoreCase);
+                    RecordCurrentAppState();
                     UpdateStatusDisplay();
                 };
                 _layoutMenuItems.Add(item);
                 mKeyboard.DropDownItems.Add(item);
             }
             mTools.DropDownItems.Add(mKeyboard);
+            mTools.DropDownItems.Add("On-Screen &Keymap Popup   [F12]", null, delegate { ToggleKeymapPopup(); });
+            mTools.DropDownItems.Add(new ToolStripSeparator());
+
+            _mnuPerAppMemory = new ToolStripMenuItem("Per-App &Language Memory");
+            _mnuPerAppMemory.Checked = _perAppMemoryEnabled;
+            _mnuPerAppMemory.Click += delegate { _perAppMemoryEnabled = !_perAppMemoryEnabled; _mnuPerAppMemory.Checked = _perAppMemoryEnabled; };
+            mTools.DropDownItems.Add(_mnuPerAppMemory);
+
+            _mnuSnippetsToggle = new ToolStripMenuItem("Enable &Quick Snippets (;krl + Space)");
+            _mnuSnippetsToggle.Checked = _snippetsEnabled;
+            _mnuSnippetsToggle.Click += delegate { _snippetsEnabled = !_snippetsEnabled; _mnuSnippetsToggle.Checked = _snippetsEnabled; };
+            mTools.DropDownItems.Add(_mnuSnippetsToggle);
+            mTools.DropDownItems.Add("Manage Quick &Snippets...", null, delegate { ShowSnippetsManager(); });
+            mTools.DropDownItems.Add(new ToolStripSeparator());
 
             ToolStripMenuItem mHyphen = new ToolStripMenuItem("&Hyphenation");
             mHyphen.DropDownItems.Add("&Remove Soft Hyphens (Clipboard)", null, delegate
@@ -522,17 +532,22 @@ namespace Ezhuth
                 }
             });
             mTools.DropDownItems.Add(mHyphen);
-
             mTools.DropDownItems.Add("&Character Picker...", null, delegate { ShowCharacterPicker(); });
 
             _mnuAlwaysOnTop = new ToolStripMenuItem("&Always on Top");
             _mnuAlwaysOnTop.Checked = TopMost;
             _mnuAlwaysOnTop.Click += delegate { TopMost = !TopMost; _mnuAlwaysOnTop.Checked = TopMost; };
             mTools.DropDownItems.Add(_mnuAlwaysOnTop);
-            mTools.DropDownItems.Add(new ToolStripSeparator());
             mTools.DropDownItems.Add("Bundled Open-Source &Fonts Folder", null, delegate { LaunchFile("fonts"); });
 
             ToolStripMenuItem mConv = new ToolStripMenuItem("&Convert");
+            mConv.DropDownItems.Add("&Clean Copy (Normalize Malayalam Clipboard)", null, delegate
+            {
+                if (!Clipboard.ContainsText()) return;
+                Clipboard.SetText(MalayalamNormalizer.Clean(Clipboard.GetText()));
+                _trayIcon.ShowBalloonTip(1800, "Ezhuth Clean Copy", "Malayalam Unicode normalized & cleaned — ready to paste!", ToolTipIcon.Info);
+            });
+            mConv.DropDownItems.Add(new ToolStripSeparator());
             mConv.DropDownItems.Add("&To Unicode (ASCII → Unicode)", null,
                 delegate { ConvertClipboard(@"convertor\ASCIITOUNI.txt", "ASCII → Unicode"); });
             mConv.DropDownItems.Add("To &Legacy ASCII (Unicode → ASCII)", null,
@@ -562,6 +577,130 @@ namespace Ezhuth
             return ms;
         }
 
+        private void ToggleKeymapPopup()
+        {
+            if (InvokeRequired) { BeginInvoke(new Action(ToggleKeymapPopup)); return; }
+            if (_keymapPopup != null && !_keymapPopup.IsDisposed)
+            {
+                _keymapPopup.Close();
+                _keymapPopup = null;
+                return;
+            }
+            _keymapPopup = new Form();
+            _keymapPopup.AutoScaleMode = AutoScaleMode.None;
+            _keymapPopup.Text = "Ezhuth Quick Keymap — " + GetShortLayoutName() + " (Press F12 to hide)";
+            _keymapPopup.FormBorderStyle = FormBorderStyle.FixedToolWindow;
+            _keymapPopup.TopMost = true;
+            _keymapPopup.StartPosition = FormStartPosition.Manual;
+            _keymapPopup.ClientSize = new Size(S(560), S(230));
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            _keymapPopup.Location = new Point(wa.Left + (wa.Width - _keymapPopup.Width) / 2, wa.Bottom - _keymapPopup.Height - S(16));
+            _keymapPopup.BackColor = Color.FromArgb(247, 243, 232);
+            if (_baseAppIcon != null) _keymapPopup.Icon = _baseAppIcon;
+
+            TextBox tb = new TextBox();
+            tb.Multiline = true;
+            tb.ReadOnly = true;
+            tb.Dock = DockStyle.Fill;
+            tb.BorderStyle = BorderStyle.None;
+            tb.BackColor = Color.FromArgb(247, 243, 232);
+            tb.ForeColor = Color.FromArgb(10, 61, 98);
+            tb.Font = new Font("Noto Sans Malayalam", 9.5f, FontStyle.Regular);
+            tb.Text = GetQuickKeymapSummary(_currentLayout);
+            _keymapPopup.Controls.Add(tb);
+            _keymapPopup.Show();
+        }
+
+        private static string GetQuickKeymapSummary(string layout)
+        {
+            if (string.Equals(layout, "EzhuthScript", StringComparison.OrdinalIgnoreCase))
+                return "EZHUTH SCRIPT (PANCHAMI) — F2: ML/EN | F1 or F4: Conjunct Prefix | Esc: Reset\r\n\r\n" +
+                       "Top Row:   q=ഷ(ക്ഷ)  w=ക(:)  e=ാ(ആ)  r=വ(്വ)  t=ര(്ര)  y=ത(;)  u=യ(്യ)  i=ല(ൽ)  o=ി(ഇ)  p=ജ(ഉ)  [=ഒ  ]=ം\r\n" +
+                       "Home Row:  a=അ  s=സ  d=ദ  f=ന(ൻ)  g=ണ(ൺ)  h=മ(ം)  j=ഗ(ാ)  k=ഏ  l=ീ(ൗ)  ;=ു(ൂ)  '=േ(ഋ)\r\n" +
+                       "Bot Row:   z=ഹ(ൾ)  x=റ(ർ)  c=ഞ  v=ച  b=ബ(ഢ)  n=പ(ൽ)  m=എ(?)  ,=്(.)  .=ള(ഴ)  /=ശ(െ)\r\n" +
+                       "Tip: Type ? before consonant for െ (e.g. ?w → കെ), ' for േ ('w → കേ), F1/F4 before 2 consonants for conjuncts.";
+            if (string.Equals(layout, "EzhuthPhonetic", StringComparison.OrdinalIgnoreCase))
+                return "EZHUTH PHONETIC (VARITYPER / MOZHI) — Ctrl+Alt+P\r\n\r\n" +
+                       "Vowels:     a=അ  aa/A=ആ  i=ഇ  ee/I=ഈ  u=ഉ  oo/U=ഊ  e=എ  E=ഏ  ai=ഐ  o=ഒ  O=ഓ  au=ഔ  M=ം\r\n" +
+                       "Consonants: ka=ക kha=ഖ ga=ഗ gha=ഘ nga=ങ | cha=ച ja=ജ nja=ഞ | Ta=ട Da=ഡ Na=ണ\r\n" +
+                       "            ta/tha=ത da/dha=ദ na=ന | pa=പ pha=ഫ ba=ബ bha=ഭ ma=മ | ya=യ ra=ര la=ല va=വ sha=ഷ sa=സ ha=ഹ La=ള zha=ഴ rra=റ\r\n" +
+                       "Chillus:    n_=ൻ   N_=ൺ   r_=ർ   l_=ൽ   L_=ൾ   k_=ൿ   (Example: malayaaLaM → മലയാളം)";
+            if (string.Equals(layout, "EzhuthTypewriter", StringComparison.OrdinalIgnoreCase))
+                return "MALAYALAM TYPEWRITER (REMINGTON) — Ctrl+Alt+T\r\n\r\n" +
+                       "Top Row:   q=ഞ(ങ)  w=ഷ(ക്ഷ)  e=ണ(ൺ)  r=ത(ഥ)  t=പ(ഫ)  y=ര(ർ)  u=ക(ഖ)  i=ഗ(ഘ)  o=ദ(ധ)  p=ച(ഛ)  [=ട  ]=ഡ  \\=്(റ)\r\n" +
+                       "Home Row:  a=ാ(ആ)  s=െ(എ)  d=േ(ഏ)  f=ി(ഇ)  g=ീ(ഈ)  h=മ(അ)  j=ന(ൻ)  k=വ(ഴ)  l=ല(ൽ)  ;=സ(ശ)  '=യ(ഭ)\r\n" +
+                       "Bot Row:   z=ു(ഉ)  x=ൂ(ഊ)  c=ം(ൈ)  v=ജ(ഝ)  b=ബ(ഭ)  n=ള(ൾ)  m=ഹ(ഒ)  /=ൊ(ോ)";
+            return "INSCRIPT / GIST MALAYALAM — Ctrl+Alt+I (InScript) | Ctrl+Alt+G (GIST)\r\n\r\n" +
+                   "Left Hand (Vowels/Matras): q=ൗ(ഔ) w=ൈ(ഐ) e=ാ(ആ) r=ീ(ഈ) t=ൂ(ഊ) | a=ോ(ഓ) s=േ(ഏ) d=്(അ) f=ി(ഇ) g=ു(ഉ) | z=െ(എ) x=ം\r\n" +
+                   "Right Hand (Consonants):   y=ബ(ഭ) u=ഹ(ങ) i=ഗ(ഘ) o=ദ(ധ) p=ജ(ഝ) [=ഡ(ഢ) |=ഞ\r\n" +
+                   "                           h=പ(ഫ) j=ര(റ) k=ക(ഖ) l=ത(ഥ) ;=ച(ഛ) '=ട(ഠ) | c=മ(ണ) v=ന b=വ(ഴ) n=ല(ള) m=സ(ശ) /=യ\r\n" +
+                   "Chillus: Consonant + d + ] (e.g. C+d+] → ൺ, v+d+] → ൻ, j+d+] → ർ, n+d+] → ൽ, N+d+] → ൾ)";
+        }
+
+        private void ShowSnippetsManager()
+        {
+            using (Form dlg = new Form())
+            {
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                dlg.Text = "Quick Snippets Manager — Ezhuth (എഴുത്ത്)";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterScreen;
+                dlg.ClientSize = new Size(S(480), S(370));
+                if (_baseAppIcon != null) dlg.Icon = _baseAppIcon;
+
+                Label info = new Label() { Text = "Type any trigger + Space anywhere on Windows to auto-expand ({DATE_ML}, {DATE_EN} supported):", Location = new Point(S(14), S(12)), Size = new Size(S(450), S(34)), Font = new Font("Segoe UI", 8.5f) };
+                ListBox lb = new ListBox() { Location = new Point(S(14), S(48)), Size = new Size(S(450), S(190)), Font = new Font("Noto Sans Malayalam", 9.5f) };
+                Action refresh = delegate
+                {
+                    lb.Items.Clear();
+                    foreach (KeyValuePair<string, string> kv in _snippets.Items)
+                        lb.Items.Add(kv.Key + "  →  " + kv.Value);
+                };
+                refresh();
+
+                Label l1 = new Label() { Text = "Trigger:", Location = new Point(S(14), S(252)), AutoSize = true };
+                TextBox tbKey = new TextBox() { Location = new Point(S(72), S(249)), Width = S(95), Text = ";" };
+                Label l2 = new Label() { Text = "Expands to:", Location = new Point(S(178), S(252)), AutoSize = true };
+                TextBox tbVal = new TextBox() { Location = new Point(S(258), S(249)), Width = S(206), Font = new Font("Noto Sans Malayalam", 9.5f) };
+
+                Button btnAdd = new Button() { Text = "Add / Update", Location = new Point(S(14), S(296)), Size = new Size(S(110), S(32)) };
+                Button btnDel = new Button() { Text = "Delete Selected", Location = new Point(S(134), S(296)), Size = new Size(S(120), S(32)) };
+                Button btnClose = new Button() { Text = "Save & Close", DialogResult = DialogResult.OK, Location = new Point(S(354), S(296)), Size = new Size(S(110), S(32)) };
+
+                btnAdd.Click += delegate
+                {
+                    string k = tbKey.Text.Trim();
+                    string v = tbVal.Text;
+                    if (k.Length >= 2 && v.Length > 0)
+                    {
+                        _snippets.Items[k] = v;
+                        _snippets.Save();
+                        refresh();
+                        tbKey.Text = ";"; tbVal.Text = "";
+                    }
+                };
+                btnDel.Click += delegate
+                {
+                    if (lb.SelectedItem == null) return;
+                    string s = lb.SelectedItem.ToString();
+                    int arrow = s.IndexOf("  →  ");
+                    if (arrow > 0)
+                    {
+                        string k = s.Substring(0, arrow);
+                        _snippets.Items.Remove(k);
+                        _snippets.Save();
+                        refresh();
+                    }
+                };
+
+                dlg.Controls.AddRange(new Control[] { info, lb, l1, tbKey, l2, tbVal, btnAdd, btnDel, btnClose });
+                dlg.AcceptButton = btnClose;
+                dlg.ShowDialog(this);
+            }
+        }
+
         private void ShowCharacterPicker()
         {
             string[] chars = new string[]
@@ -587,11 +726,7 @@ namespace Ezhuth
                 {
                     string captured = ch;
                     Button b = new Button() { Text = captured, Font = f, Size = new Size(S(44), S(36)), Margin = new Padding(S(2)) };
-                    b.Click += delegate
-                    {
-                        Clipboard.SetText(captured);
-                        dlg.Text = "Copied: " + captured + " (Ctrl+V to paste)";
-                    };
+                    b.Click += delegate { Clipboard.SetText(captured); dlg.Text = "Copied: " + captured; };
                     fp.Controls.Add(b);
                 }
                 dlg.Controls.Add(fp);
@@ -607,6 +742,7 @@ namespace Ezhuth
             _trayToggleItem.Checked = _isActive;
             _trayToggleItem.Click += delegate { ToggleActive(); };
             menu.Items.Add(_trayToggleItem);
+            menu.Items.Add("On-Screen Keymap [F12]", null, delegate { ToggleKeymapPopup(); });
             menu.Items.Add("Open Ezhuth Editor...", null, delegate { LaunchFile("EzhuthEditor.exe"); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("About Ezhuth (എഴുത്ത്)...", null,
@@ -625,7 +761,6 @@ namespace Ezhuth
         public static void ShowAboutDialog(IWin32Window owner, Icon appIcon, Image logoImg, string lang, string layout, int rules, float dpi)
         {
             Func<int, int> Px = delegate(int v) { return (int)Math.Round(v * dpi); };
-
             using (Form dlg = new Form())
             {
                 dlg.AutoScaleMode = AutoScaleMode.None;
@@ -639,95 +774,52 @@ namespace Ezhuth
                 if (appIcon != null) dlg.Icon = appIcon;
 
                 int contentW = Px(520);
+                TableLayoutPanel root = new TableLayoutPanel() { ColumnCount = 1, Dock = DockStyle.Fill };
 
-                // Auto-sizing vertical stack so NO text can EVER overlap or clip at any Windows DPI!
-                TableLayoutPanel root = new TableLayoutPanel();
-                root.ColumnCount = 1;
-                root.AutoSize = true;
-                root.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                root.Dock = DockStyle.Top;
-                root.Width = contentW;
-
-                // Row 1: Icon + Title/Subtitle
-                TableLayoutPanel hdr = new TableLayoutPanel();
-                hdr.ColumnCount = 2;
-                hdr.RowCount = 2;
-                hdr.AutoSize = true;
-                hdr.Width = contentW;
-                hdr.Margin = new Padding(0, 0, 0, Px(12));
-
-                PictureBox pic = new PictureBox();
-                pic.Size = new Size(Px(60), Px(60));
-                pic.SizeMode = PictureBoxSizeMode.Zoom;
-                pic.Margin = new Padding(0, 0, Px(14), 0);
+                TableLayoutPanel hdr = new TableLayoutPanel() { ColumnCount = 2, RowCount = 2, AutoSize = true, Width = contentW, Margin = new Padding(0, 0, 0, Px(12)) };
+                PictureBox pic = new PictureBox() { Size = new Size(Px(60), Px(60)), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 0, Px(14), 0) };
                 if (logoImg != null) pic.Image = logoImg;
                 else if (appIcon != null) pic.Image = appIcon.ToBitmap();
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label();
-                lblTitle.Text = "Ezhuth (എഴുത്ത്) v1.4.3";
-                lblTitle.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
-                lblTitle.ForeColor = Color.FromArgb(10, 61, 98);
-                lblTitle.AutoSize = true;
-                lblTitle.UseMnemonic = false;
-                lblTitle.Margin = new Padding(0, Px(4), 0, Px(2));
+                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.5.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
+                Label lblSub = new Label() { Text = "Open-Source Malayalam & English Typing Utility", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
-
-                Label lblSub = new Label();
-                lblSub.Text = "Open-Source Malayalam & English Typing Utility";
-                lblSub.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
-                lblSub.ForeColor = Color.FromArgb(14, 138, 107);
-                lblSub.AutoSize = true;
-                lblSub.UseMnemonic = false;
                 hdr.Controls.Add(lblSub, 1, 1);
-
                 root.Controls.Add(hdr);
 
-                // Row 2: Body info (AutoSize with MaximumSize wrapping + UseMnemonic=false so '&' renders cleanly)
-                Label lblBody = new Label();
-                lblBody.UseMnemonic = false;
-                lblBody.AutoSize = true;
-                lblBody.MaximumSize = new Size(contentW, 0);
-                lblBody.Font = new Font("Segoe UI", 9.5f);
-                lblBody.ForeColor = Color.FromArgb(30, 41, 59);
-                lblBody.Margin = new Padding(0, 0, 0, Px(12));
-                lblBody.Text =
-                    "License: MIT Open Source License (Free & Open Source Software)\n" +
-                    "Keyboards: Script, InScript, Phonetic, Typewriter, GIST, English\n" +
-                    "Bundled Fonts: Manjari, Gayathri, Meera, Rachana, Noto Malayalam,\n" +
-                    "Inter, Noto Sans/Serif/Mono, Liberation, DejaVu (SIL OFL / GPLv3+)\n\n" +
-                    "Active Layout: " + lang + " — " + layout + (rules > 0 ? " (" + rules + " rules)" : "") + "\n" +
-                    "Shortcuts: F2 (ML/EN) | F1/F4 (Script Conjuncts) | Esc (Reset)\n\n" +
-                    "Developed by: Binoy Thomas (ബിനോയ് തോമസ്)";
+                Label lblBody = new Label()
+                {
+                    UseMnemonic = false,
+                    AutoSize = true,
+                    MaximumSize = new Size(contentW, 0),
+                    Font = new Font("Segoe UI", 9.5f),
+                    ForeColor = Color.FromArgb(30, 41, 59),
+                    Margin = new Padding(0, 0, 0, Px(12)),
+                    Text =
+                        "License: MIT Open Source License (Free & Open Source Software)\n" +
+                        "Keyboards: Script, InScript, Phonetic, Typewriter, GIST, English\n" +
+                        "Features: Offline Spell/Grammar, Per-App Memory, Snippets, Clean Copy\n" +
+                        "Bundled Fonts: Manjari, Gayathri, Meera, Rachana, Noto, Inter, DejaVu\n\n" +
+                        "Active Layout: " + lang + " — " + layout + (rules > 0 ? " (" + rules + " rules)" : "") + "\n" +
+                        "Shortcuts: F2 (ML/EN) | F1/F4 (Conjuncts) | F12 (Keymap) | Esc (Reset)\n\n" +
+                        "Developed by: Binoy Thomas (ബിനോയ് തോമസ്)"
+                };
                 root.Controls.Add(lblBody);
 
-                // Row 3: Clickable LinkedIn URL
-                LinkLabel lnk = new LinkLabel();
-                lnk.Text = "LinkedIn: " + DeveloperLinkedInUrl;
-                lnk.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-                lnk.AutoSize = true;
-                lnk.Margin = new Padding(0, 0, 0, Px(16));
+                LinkLabel lnk = new LinkLabel() { Text = "LinkedIn: " + DeveloperLinkedInUrl, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, Px(14)) };
                 lnk.LinkClicked += delegate { try { Process.Start(DeveloperLinkedInUrl); } catch { } };
                 root.Controls.Add(lnk);
 
-                // Row 4: Right-aligned Close button
-                Panel btnRow = new Panel();
-                btnRow.Width = contentW;
-                btnRow.Height = Px(34);
-                Button btnClose = new Button();
-                btnClose.Text = "Close";
-                btnClose.Font = new Font("Segoe UI", 9f);
-                btnClose.DialogResult = DialogResult.OK;
-                btnClose.Size = new Size(Px(88), Px(30));
-                btnClose.Location = new Point(contentW - Px(88), 0);
+                Panel btnRow = new Panel() { Width = contentW, Height = Px(34) };
+                Button btnClose = new Button() { Text = "Close", Font = new Font("Segoe UI", 9f), DialogResult = DialogResult.OK, Size = new Size(Px(88), Px(30)), Location = new Point(contentW - Px(88), 0) };
                 btnRow.Controls.Add(btnClose);
                 root.Controls.Add(btnRow);
 
-                root.Dock = DockStyle.Fill;
                 dlg.Controls.Add(root);
                 dlg.AcceptButton = btnClose;
-                dlg.ClientSize = new Size(Px(560), Px(360));
+                dlg.ClientSize = new Size(Px(560), Px(380));
                 dlg.ShowDialog(owner);
             }
         }
@@ -741,11 +833,7 @@ namespace Ezhuth
             }
             string full = Path.Combine(_appDir, relTablePath);
             TextConvertor conv = new TextConvertor();
-            if (!conv.LoadTable(full))
-            {
-                MessageBox.Show("Converter table not found: " + full, "Ezhuth Convert", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+            if (!conv.LoadTable(full)) return;
             Clipboard.SetText(conv.Convert(Clipboard.GetText()));
             _trayIcon.ShowBalloonTip(2000, "Ezhuth Convert", label + " complete — paste with Ctrl+V.", ToolTipIcon.Info);
         }
@@ -761,55 +849,57 @@ namespace Ezhuth
         {
             _currentLang = lang;
             _currentLayout = layout;
-            if (string.Equals(lang, "English", StringComparison.OrdinalIgnoreCase))
-            {
-                _engine.ResetBuffer();
-                return;
-            }
+            if (string.Equals(lang, "English", StringComparison.OrdinalIgnoreCase)) { _engine.ResetBuffer(); return; }
             string iniFile = Path.Combine(_appDir, lang + layout + ".ini");
             _engine.LoadIni(iniFile, layout, true);
+        }
+
+        private static string GetProcessNameForHwnd(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return string.Empty;
+            try
+            {
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return string.Empty;
+                using (Process p = Process.GetProcessById((int)pid))
+                    return p.ProcessName ?? string.Empty;
+            }
+            catch { return string.Empty; }
+        }
+
+        private void RecordCurrentAppState()
+        {
+            if (!_perAppMemoryEnabled || string.IsNullOrEmpty(_lastProcessName)) return;
+            if (string.Equals(_lastProcessName, "Ezhuth", StringComparison.OrdinalIgnoreCase)) return;
+            _appLangMemory[_lastProcessName] = _isActive;
         }
 
         private void ToggleActive()
         {
             _isActive = !_isActive;
             _engine.ResetBuffer();
+            _snippetBuf.Length = 0;
+            RecordCurrentAppState();
             UpdateStatusDisplay();
         }
 
         private string GetShortLayoutName()
         {
             foreach (KeyboardEntry k in Keyboards)
-            {
-                if (string.Equals(k.Layout, _currentLayout, StringComparison.OrdinalIgnoreCase))
-                    return k.ShortName;
-            }
+                if (string.Equals(k.Layout, _currentLayout, StringComparison.OrdinalIgnoreCase)) return k.ShortName;
             return _currentLayout.Replace("Ezhuth", "");
         }
 
         private void UpdateStatusDisplay()
         {
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(UpdateStatusDisplay));
-                return;
-            }
+            if (InvokeRequired) { BeginInvoke(new Action(UpdateStatusDisplay)); return; }
             string activeTag = _currentLang + "|" + _currentLayout;
             foreach (ToolStripMenuItem item in _layoutMenuItems)
-            {
                 item.Checked = string.Equals(item.Tag as string, activeTag, StringComparison.OrdinalIgnoreCase);
-            }
 
-            if (_mnuFileToggle != null)
-            {
-                _mnuFileToggle.Checked = _isActive;
-                _mnuFileToggle.Text = _isActive ? "Active (Malayalam) [F2]" : "Paused (English) [F2]";
-            }
-            if (_trayToggleItem != null)
-            {
-                _trayToggleItem.Checked = _isActive;
-                _trayToggleItem.Text = _isActive ? "Active (Malayalam) [F2]" : "Paused (English) [F2]";
-            }
+            if (_mnuFileToggle != null) { _mnuFileToggle.Checked = _isActive; _mnuFileToggle.Text = _isActive ? "Active (Malayalam) [F2]" : "Paused (English) [F2]"; }
+            if (_trayToggleItem != null) { _trayToggleItem.Checked = _isActive; _trayToggleItem.Text = _isActive ? "Active (Malayalam) [F2]" : "Paused (English) [F2]"; }
 
             string shortLayout = GetShortLayoutName();
             if (_isActive)
@@ -836,16 +926,8 @@ namespace Ezhuth
         private static int MapVkToAscii(uint vk, bool shift, bool capsLock)
         {
             if (vk == VK_SPACE) return 32;
-            if (vk >= 0x41 && vk <= 0x5A)
-            {
-                bool upper = shift ^ capsLock;
-                return upper ? (int)vk : (int)(vk + 32);
-            }
-            if (vk >= 0x30 && vk <= 0x39)
-            {
-                const string shiftedNums = ")!@#$%^&*(";
-                return shift ? (int)shiftedNums[(int)(vk - 0x30)] : (int)vk;
-            }
+            if (vk >= 0x41 && vk <= 0x5A) { bool upper = shift ^ capsLock; return upper ? (int)vk : (int)(vk + 32); }
+            if (vk >= 0x30 && vk <= 0x39) { const string shiftedNums = ")!@#$%^&*("; return shift ? (int)shiftedNums[(int)(vk - 0x30)] : (int)vk; }
             switch (vk)
             {
                 case 0xBA: return shift ? ':' : ';';
@@ -888,11 +970,24 @@ namespace Ezhuth
 
                 if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
                 {
+                    // Per-App Language Memory: detect foreground window switch
                     IntPtr fg = GetForegroundWindow();
                     if (fg != _lastForegroundHwnd)
                     {
                         _lastForegroundHwnd = fg;
                         _engine.ResetBuffer();
+                        _snippetBuf.Length = 0;
+                        string proc = GetProcessNameForHwnd(fg);
+                        if (!string.IsNullOrEmpty(proc) && !string.Equals(proc, "Ezhuth", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _lastProcessName = proc;
+                            bool remembered;
+                            if (_perAppMemoryEnabled && _appLangMemory.TryGetValue(proc, out remembered) && remembered != _isActive)
+                            {
+                                _isActive = remembered;
+                                UpdateStatusDisplay();
+                            }
+                        }
                     }
 
                     bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
@@ -900,13 +995,19 @@ namespace Ezhuth
 
                     if (ctrl && alt)
                     {
-                        if (kb.vkCode == (uint)Keys.S) { LoadSelectedLayout("MalayalamUnicode", "EzhuthScript"); _isActive = true; UpdateStatusDisplay(); return (IntPtr)1; }
-                        if (kb.vkCode == (uint)Keys.I) { LoadSelectedLayout("MalayalamUnicode", "EzhuthInscript"); _isActive = true; UpdateStatusDisplay(); return (IntPtr)1; }
-                        if (kb.vkCode == (uint)Keys.P) { LoadSelectedLayout("MalayalamUnicode", "EzhuthPhonetic"); _isActive = true; UpdateStatusDisplay(); return (IntPtr)1; }
-                        if (kb.vkCode == (uint)Keys.T) { LoadSelectedLayout("MalayalamUnicode", "EzhuthTypewriter"); _isActive = true; UpdateStatusDisplay(); return (IntPtr)1; }
-                        if (kb.vkCode == (uint)Keys.G) { LoadSelectedLayout("MalayalamUnicode", "EzhuthGist"); _isActive = true; UpdateStatusDisplay(); return (IntPtr)1; }
-                        if (kb.vkCode == (uint)Keys.E) { _isActive = false; _engine.ResetBuffer(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.S) { LoadSelectedLayout("MalayalamUnicode", "EzhuthScript"); _isActive = true; RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.I) { LoadSelectedLayout("MalayalamUnicode", "EzhuthInscript"); _isActive = true; RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.P) { LoadSelectedLayout("MalayalamUnicode", "EzhuthPhonetic"); _isActive = true; RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.T) { LoadSelectedLayout("MalayalamUnicode", "EzhuthTypewriter"); _isActive = true; RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.G) { LoadSelectedLayout("MalayalamUnicode", "EzhuthGist"); _isActive = true; RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
+                        if (kb.vkCode == (uint)Keys.E) { _isActive = false; _engine.ResetBuffer(); RecordCurrentAppState(); UpdateStatusDisplay(); return (IntPtr)1; }
                         return CallNextHookEx(_hookId, nCode, wParam, lParam);
+                    }
+
+                    if ((int)kb.vkCode == VK_F12)
+                    {
+                        ToggleKeymapPopup();
+                        return (IntPtr)1;
                     }
 
                     if ((int)kb.vkCode == _toggleVk)
@@ -915,10 +1016,43 @@ namespace Ezhuth
                         return (IntPtr)1;
                     }
 
-                    if (!_isActive || string.Equals(_currentLang, "English", StringComparison.OrdinalIgnoreCase))
-                        return CallNextHookEx(_hookId, nCode, wParam, lParam);
+                    if (ctrl || alt) return CallNextHookEx(_hookId, nCode, wParam, lParam);
 
-                    if (ctrl || alt)
+                    bool shiftAsync = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0);
+                    bool shift = (_lShiftDown || _rShiftDown) && shiftAsync;
+                    bool caps = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+                    int ascii = MapVkToAscii(kb.vkCode, shift, caps);
+
+                    // Global Quick Snippets (;trigger + Space) — works in English mode seamlessly!
+                    if (_snippetsEnabled && !_isActive)
+                    {
+                        if (ascii == 32 && _snippetBuf.Length >= 2)
+                        {
+                            string tok = _snippetBuf.ToString();
+                            _snippetBuf.Length = 0;
+                            string expanded;
+                            if (_snippets.TryExpand(tok, out expanded))
+                            {
+                                SendBackspacesAndText(tok.Length, expanded + " ");
+                                return (IntPtr)1;
+                            }
+                        }
+                        else if ((int)kb.vkCode == VK_BACK)
+                        {
+                            if (_snippetBuf.Length > 0) _snippetBuf.Length--;
+                        }
+                        else if (ascii >= 33 && ascii <= 126)
+                        {
+                            if ((char)ascii == ';') _snippetBuf.Length = 0;
+                            if (_snippetBuf.Length < 24) _snippetBuf.Append((char)ascii);
+                        }
+                        else
+                        {
+                            _snippetBuf.Length = 0;
+                        }
+                    }
+
+                    if (!_isActive || string.Equals(_currentLang, "English", StringComparison.OrdinalIgnoreCase))
                         return CallNextHookEx(_hookId, nCode, wParam, lParam);
 
                     if ((int)kb.vkCode == VK_F1 || (int)kb.vkCode == VK_F4)
@@ -940,11 +1074,6 @@ namespace Ezhuth
                         return CallNextHookEx(_hookId, nCode, wParam, lParam);
                     }
 
-                    bool shiftAsync = ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0) || ((GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0);
-                    bool shift = (_lShiftDown || _rShiftDown) && shiftAsync;
-                    bool caps = (GetKeyState(VK_CAPITAL) & 0x0001) != 0;
-
-                    int ascii = MapVkToAscii(kb.vkCode, shift, caps);
                     if (ascii >= 32 && ascii <= 126)
                     {
                         LayoutRuleResult res = _engine.ProcessAsciiKey(ascii);
@@ -964,57 +1093,36 @@ namespace Ezhuth
             List<INPUT> inputs = new List<INPUT>();
             for (int i = 0; i < backspaces; i++)
             {
-                INPUT down = new INPUT();
-                down.type = INPUT_KEYBOARD;
-                down.u.ki.wVk = VK_BACK;
-                down.u.ki.wScan = 0x0E;
+                INPUT down = new INPUT() { type = INPUT_KEYBOARD };
+                down.u.ki.wVk = VK_BACK; down.u.ki.wScan = 0x0E;
                 inputs.Add(down);
 
-                INPUT up = new INPUT();
-                up.type = INPUT_KEYBOARD;
-                up.u.ki.wVk = VK_BACK;
-                up.u.ki.wScan = 0x0E;
-                up.u.ki.dwFlags = KEYEVENTF_KEYUP;
+                INPUT up = new INPUT() { type = INPUT_KEYBOARD };
+                up.u.ki.wVk = VK_BACK; up.u.ki.wScan = 0x0E; up.u.ki.dwFlags = KEYEVENTF_KEYUP;
                 inputs.Add(up);
             }
-
             if (!string.IsNullOrEmpty(text))
             {
                 for (int i = 0; i < text.Length; i++)
                 {
                     ushort ch = (ushort)text[i];
-                    INPUT down = new INPUT();
-                    down.type = INPUT_KEYBOARD;
-                    down.u.ki.wScan = ch;
-                    down.u.ki.dwFlags = KEYEVENTF_UNICODE;
+                    INPUT down = new INPUT() { type = INPUT_KEYBOARD };
+                    down.u.ki.wScan = ch; down.u.ki.dwFlags = KEYEVENTF_UNICODE;
                     inputs.Add(down);
 
-                    INPUT up = new INPUT();
-                    up.type = INPUT_KEYBOARD;
-                    up.u.ki.wScan = ch;
-                    up.u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+                    INPUT up = new INPUT() { type = INPUT_KEYBOARD };
+                    up.u.ki.wScan = ch; up.u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
                     inputs.Add(up);
                 }
             }
-
-            if (inputs.Count > 0)
-            {
-                SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT)));
-            }
+            if (inputs.Count > 0) SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT)));
         }
 
         private void CleanupHookAndTray()
         {
-            if (_hookId != IntPtr.Zero)
-            {
-                UnhookWindowsHookEx(_hookId);
-                _hookId = IntPtr.Zero;
-            }
-            if (_trayIcon != null)
-            {
-                _trayIcon.Visible = false;
-                _trayIcon.Dispose();
-            }
+            if (_hookId != IntPtr.Zero) { UnhookWindowsHookEx(_hookId); _hookId = IntPtr.Zero; }
+            if (_keymapPopup != null && !_keymapPopup.IsDisposed) { _keymapPopup.Close(); }
+            if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
         }
 
         [STAThread]
