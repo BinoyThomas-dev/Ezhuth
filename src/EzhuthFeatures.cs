@@ -8,6 +8,11 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Diagnostics;
+using System.Drawing;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
 
 namespace Ezhuth
 {
@@ -429,6 +434,574 @@ namespace Ezhuth
                 string raw = sr.ReadToEnd();
                 return ExtractJsonField(raw, responseField).Trim();
             }
+        }
+    }
+    public class ReleaseUpdateInfo
+    {
+        public string TagName;
+        public Version ParsedVersion;
+        public string ReleaseUrl;
+        public string DownloadUrl;
+        public string ReleaseNotes;
+    }
+
+    /// <summary>
+    /// One-Click Auto-Updater for Ezhuth (checks GitHub Releases API, shows changelog,
+    /// downloads ZIP, unblocks files, preserves user snippets/custom dictionary, and relaunches).
+    /// 100% .NET Framework 4.0 / C# 5.0 compatible with zero external dependencies.
+    /// </summary>
+    public static class EzhuthUpdater
+    {
+        public const string RepoOwner = "BinoyThomas-dev";
+        public const string RepoName = "Ezhuth";
+        public const string ReleasesApiUrl = "https://api.github.com/repos/BinoyThomas-dev/Ezhuth/releases/latest";
+        public const string ReleasesPageUrl = "https://github.com/BinoyThomas-dev/Ezhuth/releases/latest";
+
+        private static string GetSettingsPath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ezhuth");
+            try { if (!Directory.Exists(dir)) Directory.CreateDirectory(dir); } catch { }
+            return Path.Combine(dir, "updater.ini");
+        }
+
+        public static bool IsAutoCheckEnabled()
+        {
+            try
+            {
+                string p = GetSettingsPath();
+                if (!File.Exists(p)) return true;
+                foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+                {
+                    if (line.StartsWith("AutoCheck=", StringComparison.OrdinalIgnoreCase))
+                        return line.Substring(10).Trim() != "0";
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        public static void SetAutoCheckEnabled(bool enabled)
+        {
+            SaveUpdaterState(enabled, GetLastCheckUtc());
+        }
+
+        private static DateTime GetLastCheckUtc()
+        {
+            try
+            {
+                string p = GetSettingsPath();
+                if (!File.Exists(p)) return DateTime.MinValue;
+                foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+                {
+                    if (line.StartsWith("LastCheckUtc=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        DateTime dt;
+                        if (DateTime.TryParse(line.Substring(13).Trim(), null, System.Globalization.DateTimeStyles.RoundtripKind, out dt))
+                            return dt.ToUniversalTime();
+                    }
+                }
+            }
+            catch { }
+            return DateTime.MinValue;
+        }
+
+        private static void SaveUpdaterState(bool autoCheck, DateTime lastCheckUtc)
+        {
+            try
+            {
+                string p = GetSettingsPath();
+                string content = "AutoCheck=" + (autoCheck ? "1" : "0") + Environment.NewLine
+                               + "LastCheckUtc=" + lastCheckUtc.ToString("o") + Environment.NewLine;
+                File.WriteAllText(p, content, Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        public static Version GetCurrentVersion()
+        {
+            try
+            {
+                Version v = Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null) return NormalizeVersion(v);
+            }
+            catch { }
+            return new Version(1, 6, 0, 0);
+        }
+
+        public static string GetCurrentVersionString()
+        {
+            Version v = GetCurrentVersion();
+            return string.Format("{0}.{1}.{2}", v.Major, v.Minor, v.Build < 0 ? 0 : v.Build);
+        }
+
+        public static Version ParseTagVersion(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return null;
+            string s = tag.Trim();
+            if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
+            int dash = s.IndexOf('-');
+            if (dash > 0) s = s.Substring(0, dash);
+            string[] parts = s.Split('.');
+            int maj = 0, min = 0, bld = 0, rev = 0;
+            if (parts.Length < 2) return null;
+            if (!int.TryParse(parts[0], out maj)) return null;
+            if (!int.TryParse(parts[1], out min)) return null;
+            if (parts.Length >= 3) int.TryParse(parts[2], out bld);
+            if (parts.Length >= 4) int.TryParse(parts[3], out rev);
+            return new Version(maj, min, bld, rev);
+        }
+
+        private static Version NormalizeVersion(Version v)
+        {
+            return new Version(v.Major, v.Minor, v.Build < 0 ? 0 : v.Build, v.Revision < 0 ? 0 : v.Revision);
+        }
+
+        private static string UnescapeJsonString(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            StringBuilder sb = new StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (c == '\\' && i + 1 < raw.Length)
+                {
+                    char n = raw[++i];
+                    switch (n)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (i + 4 < raw.Length)
+                            {
+                                string hex = raw.Substring(i + 1, 4);
+                                int code;
+                                if (int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out code))
+                                {
+                                    sb.Append((char)code);
+                                    i += 4;
+                                    break;
+                                }
+                            }
+                            sb.Append("\\u");
+                            break;
+                        default:
+                            sb.Append(n);
+                            break;
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static ReleaseUpdateInfo FetchLatestRelease()
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(ReleasesApiUrl);
+            req.Method = "GET";
+            req.UserAgent = "Ezhuth-Updater/" + GetCurrentVersionString();
+            req.Accept = "application/vnd.github+json";
+            req.Timeout = 12000;
+            req.ReadWriteTimeout = 12000;
+
+            string json;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                json = sr.ReadToEnd();
+            }
+
+            ReleaseUpdateInfo info = new ReleaseUpdateInfo();
+            Match mTag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (!mTag.Success) return null;
+            info.TagName = UnescapeJsonString(mTag.Groups[1].Value).Trim();
+            info.ParsedVersion = ParseTagVersion(info.TagName);
+            if (info.ParsedVersion == null) return null;
+
+            Match mUrl = Regex.Match(json, "\"html_url\"\\s*:\\s*\"(https://github\\.com/[^\"]+/releases/[^\"]+)\"");
+            info.ReleaseUrl = mUrl.Success ? UnescapeJsonString(mUrl.Groups[1].Value) : ReleasesPageUrl;
+
+            Match mBody = Regex.Match(json, "\"body\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Singleline);
+            info.ReleaseNotes = mBody.Success ? UnescapeJsonString(mBody.Groups[1].Value).Trim() : "";
+            if (string.IsNullOrEmpty(info.ReleaseNotes))
+                info.ReleaseNotes = "A new version of Ezhuth is ready to install.";
+
+            // Prefer Ezhuth-Windows-Standalone.zip or any .zip release asset
+            MatchCollection assets = Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
+            string bestZip = null;
+            foreach (Match am in assets)
+            {
+                string u = UnescapeJsonString(am.Groups[1].Value);
+                if (bestZip == null) bestZip = u;
+                if (u.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    bestZip = u;
+                    break;
+                }
+            }
+            info.DownloadUrl = bestZip;
+            return info;
+        }
+
+        public static void CheckOnStartupAsync(Form owner, Icon appIcon, float dpiScale, string relaunchExeName)
+        {
+            if (!IsAutoCheckEnabled()) return;
+            DateTime last = GetLastCheckUtc();
+            if ((DateTime.UtcNow - last).TotalHours < 24.0) return;
+
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    Thread.Sleep(3000);
+                    ReleaseUpdateInfo info = FetchLatestRelease();
+                    SaveUpdaterState(IsAutoCheckEnabled(), DateTime.UtcNow);
+                    if (info != null && info.ParsedVersion > GetCurrentVersion())
+                    {
+                        if (owner != null && !owner.IsDisposed && owner.IsHandleCreated)
+                        {
+                            owner.BeginInvoke((MethodInvoker)delegate()
+                            {
+                                if (!owner.IsDisposed)
+                                    ShowUpdateAvailableDialog(owner, appIcon, dpiScale, info, relaunchExeName);
+                            });
+                        }
+                    }
+                }
+                catch
+                {
+                    // Silent failure when offline or rate-limited during background startup check
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        public static void CheckNowAsync(Form owner, Icon appIcon, float dpiScale, string relaunchExeName)
+        {
+            Thread t = new Thread(delegate()
+            {
+                ReleaseUpdateInfo info = null;
+                string err = null;
+                try
+                {
+                    info = FetchLatestRelease();
+                    SaveUpdaterState(IsAutoCheckEnabled(), DateTime.UtcNow);
+                }
+                catch (Exception ex)
+                {
+                    err = ex.Message;
+                }
+
+                if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return;
+                owner.BeginInvoke((MethodInvoker)delegate()
+                {
+                    if (owner.IsDisposed) return;
+                    if (err != null)
+                    {
+                        DialogResult r = MessageBox.Show(owner,
+                            "Could not check GitHub for updates right now.\n\nDetails: " + err + "\n\nWould you like to open the Ezhuth Releases page in your browser?",
+                            "Check for Updates — Ezhuth", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                        if (r == DialogResult.Yes)
+                        {
+                            try { Process.Start(ReleasesPageUrl); } catch { }
+                        }
+                        return;
+                    }
+
+                    if (info != null && info.ParsedVersion > GetCurrentVersion())
+                    {
+                        ShowUpdateAvailableDialog(owner, appIcon, dpiScale, info, relaunchExeName);
+                    }
+                    else
+                    {
+                        MessageBox.Show(owner,
+                            "You are already using the latest version of Ezhuth (v" + GetCurrentVersionString() + ").",
+                            "Ezhuth is Up to Date", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private static bool CanWriteToDirectory(string dir)
+        {
+            try
+            {
+                string testFile = Path.Combine(dir, ".ezhuth_write_test_" + Guid.NewGuid().ToString("N") + ".tmp");
+                File.WriteAllText(testFile, "ok");
+                File.Delete(testFile);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string PsEscape(string s)
+        {
+            return (s ?? "").Replace("'", "''");
+        }
+
+        private static void ShowUpdateAvailableDialog(Form owner, Icon appIcon, float dpi, ReleaseUpdateInfo info, string relaunchExeName)
+        {
+            Func<int, int> Px = delegate(int v) { return (int)Math.Round(v * dpi); };
+            using (Form dlg = new Form())
+            {
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                dlg.Text = "Update Available — Ezhuth (എഴുത്ത്)";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterScreen;
+                dlg.BackColor = Color.White;
+                dlg.ClientSize = new Size(Px(500), Px(370));
+                if (appIcon != null) dlg.Icon = appIcon;
+
+                Label lblHeader = new Label()
+                {
+                    Text = "Ezhuth " + info.TagName + " is available!",
+                    Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
+                    ForeColor = Color.FromArgb(10, 61, 98),
+                    Location = new Point(Px(18), Px(16)),
+                    AutoSize = true
+                };
+
+                Label lblSub = new Label()
+                {
+                    Text = string.Format("Installed: v{0}   →   Latest: {1}   (User snippets & custom words are preserved)",
+                        GetCurrentVersionString(), info.TagName),
+                    Font = new Font("Segoe UI", 8.8f),
+                    ForeColor = Color.FromArgb(75, 85, 99),
+                    Location = new Point(Px(18), Px(44)),
+                    AutoSize = true
+                };
+
+                TextBox txtNotes = new TextBox()
+                {
+                    Multiline = true,
+                    ReadOnly = true,
+                    ScrollBars = ScrollBars.Vertical,
+                    BackColor = Color.FromArgb(248, 250, 252),
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Font = new Font("Segoe UI", 9f),
+                    Location = new Point(Px(18), Px(72)),
+                    Size = new Size(Px(464), Px(188)),
+                    Text = info.ReleaseNotes.Replace("\r\n", "\n").Replace("\n", Environment.NewLine)
+                };
+
+                Label lblStatus = new Label()
+                {
+                    Text = string.IsNullOrEmpty(info.DownloadUrl)
+                        ? "No ZIP package attached to this release — click 'View on GitHub' to download."
+                        : "Ready for one-click download and installation.",
+                    Font = new Font("Segoe UI", 8.5f),
+                    ForeColor = Color.FromArgb(15, 118, 110),
+                    Location = new Point(Px(18), Px(270)),
+                    Size = new Size(Px(464), Px(20))
+                };
+
+                ProgressBar progress = new ProgressBar()
+                {
+                    Location = new Point(Px(18), Px(294)),
+                    Size = new Size(Px(464), Px(16)),
+                    Minimum = 0,
+                    Maximum = 100,
+                    Visible = false
+                };
+
+                Button btnUpdate = new Button()
+                {
+                    Text = "Update Now (One-Click)",
+                    Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(10, 61, 98),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Location = new Point(Px(18), Px(322)),
+                    Size = new Size(Px(190), Px(32)),
+                    Enabled = !string.IsNullOrEmpty(info.DownloadUrl),
+                    Cursor = Cursors.Hand
+                };
+                btnUpdate.FlatAppearance.BorderSize = 0;
+
+                Button btnGitHub = new Button()
+                {
+                    Text = "View on GitHub",
+                    Font = new Font("Segoe UI", 9f),
+                    Location = new Point(Px(218), Px(322)),
+                    Size = new Size(Px(130), Px(32)),
+                    Cursor = Cursors.Hand
+                };
+                btnGitHub.Click += delegate { try { Process.Start(info.ReleaseUrl); } catch { } };
+
+                Button btnLater = new Button()
+                {
+                    Text = "Later",
+                    Font = new Font("Segoe UI", 9f),
+                    Location = new Point(Px(358), Px(322)),
+                    Size = new Size(Px(124), Px(32)),
+                    DialogResult = DialogResult.Cancel,
+                    Cursor = Cursors.Hand
+                };
+
+                WebClient activeClient = null;
+                dlg.FormClosing += delegate
+                {
+                    if (activeClient != null && activeClient.IsBusy)
+                    {
+                        try { activeClient.CancelAsync(); } catch { }
+                    }
+                };
+
+                btnUpdate.Click += delegate
+                {
+                    btnUpdate.Enabled = false;
+                    btnGitHub.Enabled = false;
+                    btnLater.Text = "Cancel";
+                    progress.Visible = true;
+                    progress.Value = 0;
+                    lblStatus.Text = "Downloading Ezhuth " + info.TagName + "...";
+
+                    string safeTag = Regex.Replace(info.TagName, "[^A-Za-z0-9._-]", "_");
+                    string workDir = Path.Combine(Path.GetTempPath(), "EzhuthUpdate_" + safeTag + "_" + DateTime.UtcNow.Ticks);
+                    Directory.CreateDirectory(workDir);
+                    string zipPath = Path.Combine(workDir, "EzhuthUpdate.zip");
+
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                    WebClient wc = new WebClient();
+                    activeClient = wc;
+                    wc.Headers.Add("User-Agent", "Ezhuth-Updater/" + GetCurrentVersionString());
+
+                    wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e)
+                    {
+                        if (!dlg.IsDisposed)
+                        {
+                            progress.Value = Math.Max(0, Math.Min(100, e.ProgressPercentage));
+                            lblStatus.Text = string.Format("Downloading Ezhuth {0}... {1}% ({2:N0} KB)",
+                                info.TagName, e.ProgressPercentage, e.BytesReceived / 1024);
+                        }
+                    };
+
+                    wc.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs e)
+                    {
+                        activeClient = null;
+                        wc.Dispose();
+                        if (e.Cancelled) return;
+                        if (e.Error != null)
+                        {
+                            if (!dlg.IsDisposed)
+                            {
+                                lblStatus.ForeColor = Color.FromArgb(185, 28, 28);
+                                lblStatus.Text = "Download failed: " + e.Error.Message;
+                                btnUpdate.Enabled = true;
+                                btnGitHub.Enabled = true;
+                                btnLater.Text = "Close";
+                            }
+                            return;
+                        }
+
+                        try
+                        {
+                            FileInfo fi = new FileInfo(zipPath);
+                            if (!fi.Exists || fi.Length < 10240)
+                                throw new Exception("Downloaded package is incomplete.");
+
+                            lblStatus.Text = "Applying update and restarting Ezhuth...";
+                            LaunchUpdaterScriptAndExit(workDir, zipPath, relaunchExeName);
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!dlg.IsDisposed)
+                            {
+                                lblStatus.ForeColor = Color.FromArgb(185, 28, 28);
+                                lblStatus.Text = "Update failed: " + ex.Message;
+                                btnUpdate.Enabled = true;
+                                btnGitHub.Enabled = true;
+                                btnLater.Text = "Close";
+                            }
+                        }
+                    };
+
+                    wc.DownloadFileAsync(new Uri(info.DownloadUrl), zipPath);
+                };
+
+                dlg.Controls.Add(lblHeader);
+                dlg.Controls.Add(lblSub);
+                dlg.Controls.Add(txtNotes);
+                dlg.Controls.Add(lblStatus);
+                dlg.Controls.Add(progress);
+                dlg.Controls.Add(btnUpdate);
+                dlg.Controls.Add(btnGitHub);
+                dlg.Controls.Add(btnLater);
+                dlg.CancelButton = btnLater;
+                dlg.ShowDialog(owner);
+            }
+        }
+
+        private static void LaunchUpdaterScriptAndExit(string workDir, string zipPath, string relaunchExeName)
+        {
+            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+            string extractDir = Path.Combine(workDir, "extracted");
+            string scriptPath = Path.Combine(workDir, "apply_update.ps1");
+            string exeName = string.IsNullOrEmpty(relaunchExeName) ? "Ezhuth.exe" : relaunchExeName;
+
+            StringBuilder ps = new StringBuilder();
+            ps.AppendLine("$ErrorActionPreference = 'Stop'");
+            ps.AppendLine("$zipPath = '" + PsEscape(zipPath) + "'");
+            ps.AppendLine("$extractDir = '" + PsEscape(extractDir) + "'");
+            ps.AppendLine("$appDir = '" + PsEscape(appDir) + "'");
+            ps.AppendLine("$workDir = '" + PsEscape(workDir) + "'");
+            ps.AppendLine("$relaunchExe = '" + PsEscape(exeName) + "'");
+            ps.AppendLine("Start-Sleep -Milliseconds 900");
+            ps.AppendLine("Get-Process -Name 'Ezhuth','EzhuthEditor' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue");
+            ps.AppendLine("for ($i = 0; $i -lt 16; $i++) {");
+            ps.AppendLine("    $running = Get-Process -Name 'Ezhuth','EzhuthEditor' -ErrorAction SilentlyContinue");
+            ps.AppendLine("    if (-not $running) { break }");
+            ps.AppendLine("    Start-Sleep -Milliseconds 400");
+            ps.AppendLine("}");
+            ps.AppendLine("Unblock-File -Path $zipPath -ErrorAction SilentlyContinue");
+            ps.AppendLine("Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force");
+            ps.AppendLine("$srcRoot = $extractDir");
+            ps.AppendLine("if (Test-Path (Join-Path $extractDir 'Ezhuth\\Ezhuth.exe')) { $srcRoot = Join-Path $extractDir 'Ezhuth' }");
+            ps.AppendLine("$preserve = @('snippets.ini', 'dict\\custom_words.txt')");
+            ps.AppendLine("Get-ChildItem -Path $srcRoot -Recurse -File | ForEach-Object {");
+            ps.AppendLine("    $rel = $_.FullName.Substring($srcRoot.Length).TrimStart('\\')");
+            ps.AppendLine("    $dest = Join-Path $appDir $rel");
+            ps.AppendLine("    if (($preserve -contains $rel.ToLowerInvariant()) -and (Test-Path $dest)) { return }");
+            ps.AppendLine("    $destDir = Split-Path -Path $dest -Parent");
+            ps.AppendLine("    if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }");
+            ps.AppendLine("    Copy-Item -Path $_.FullName -Destination $dest -Force");
+            ps.AppendLine("}");
+            ps.AppendLine("Get-ChildItem -Path $appDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue");
+            ps.AppendLine("$targetExe = Join-Path $appDir $relaunchExe");
+            ps.AppendLine("if (Test-Path $targetExe) { Start-Process -FilePath $targetExe -WorkingDirectory $appDir }");
+            ps.AppendLine("Start-Sleep -Milliseconds 500");
+            ps.AppendLine("Remove-Item -Path $workDir -Recurse -Force -ErrorAction SilentlyContinue");
+
+            File.WriteAllText(scriptPath, ps.ToString(), new UTF8Encoding(true));
+
+            ProcessStartInfo psi = new ProcessStartInfo();
+            psi.FileName = "powershell.exe";
+            psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"";
+            psi.UseShellExecute = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            if (!CanWriteToDirectory(appDir))
+            {
+                psi.Verb = "runas";
+            }
+            Process.Start(psi);
+            Application.Exit();
         }
     }
 }

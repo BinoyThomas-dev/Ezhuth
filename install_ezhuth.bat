@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Ezhuth (എഴുത്ത്) - Standalone Open-Source Installer v1.5.0
+title Ezhuth (എഴുത്ത്) - Standalone Open-Source Installer v1.6.0
 
 echo =====================================================================
-echo   Ezhuth (Malayalam ^& English Open-Source Typing Suite) - Setup v1.5.0
+echo   Ezhuth (Malayalam ^& English Open-Source Typing Suite) - Setup v1.6.0
 echo   Developed by Binoy Thomas (MIT Open Source License)
 echo =====================================================================
 echo.
@@ -54,6 +54,8 @@ copy /Y "%SRC_DIR%ezhuth.bat" "%INSTALL_DIR%\" >nul 2>&1
 copy /Y "%SRC_DIR%build_exe.bat" "%INSTALL_DIR%\" >nul 2>&1
 copy /Y "%SRC_DIR%uninstall_ezhuth.bat" "%INSTALL_DIR%\" >nul 2>&1
 copy /Y "%SRC_DIR%install_more_fonts.ps1" "%INSTALL_DIR%\" >nul 2>&1
+copy /Y "%SRC_DIR%sign_ezhuth.ps1" "%INSTALL_DIR%\" >nul 2>&1
+copy /Y "%SRC_DIR%CHANGELOG.md" "%INSTALL_DIR%\" >nul 2>&1
 copy /Y "%SRC_DIR%convertor\*.*" "%INSTALL_DIR%\convertor\" >nul
 copy /Y "%SRC_DIR%dict\*.*" "%INSTALL_DIR%\dict\" >nul
 copy /Y "%SRC_DIR%fonts\FONTS_CATALOG.json" "%INSTALL_DIR%\fonts\" >nul
@@ -61,7 +63,7 @@ copy /Y "%SRC_DIR%fonts\malayalam\*.*" "%INSTALL_DIR%\fonts\malayalam\" >nul
 copy /Y "%SRC_DIR%fonts\english\*.*" "%INSTALL_DIR%\fonts\english\" >nul
 copy /Y "%SRC_DIR%src\*.cs" "%INSTALL_DIR%\src\" >nul
 
-echo [3/5] Building native standalone Ezhuth.exe and EzhuthEditor.exe (v1.5.0)...
+echo [3/5] Building native standalone Ezhuth.exe and EzhuthEditor.exe (v1.6.0)...
 "%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%INSTALL_DIR%\Ezhuth.ico" /out:"%INSTALL_DIR%\Ezhuth.exe" ^
     /reference:System.Windows.Forms.dll ^
     /reference:System.Drawing.dll ^
@@ -83,6 +85,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+echo [3.5/5] Signing Ezhuth.exe and EzhuthEditor.exe as "Blue Moon foundation"...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%INSTALL_DIR%\sign_ezhuth.ps1" -TargetDir "%INSTALL_DIR%"
 
 echo [4/5] Installing all 25 bundled open-source Malayalam ^& English fonts (per-user)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -108,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 
 echo.
 echo =====================================================================
-echo   Installation Complete! (Ezhuth v1.5.0)
+echo   Installation Complete! (Ezhuth v1.6.0)
 echo   Installed to: %INSTALL_DIR%
 echo =====================================================================
 echo.

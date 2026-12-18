@@ -1,6 +1,6 @@
-// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.5.0 - High-DPI Modern Malayalam & English Unicode Editor
+// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.6.0 - High-DPI Modern Malayalam & English Unicode Editor
 // Developed by Binoy Thomas | MIT License
-// New in v1.5.0:
+// New in v1.6.0:
 // - Offline Malayalam & English Spell + Grammar + Orthography Checker (F7)
 // - Optional AI Proofread & Grammar Assist (Local Ollama or Gemini API — 100% opt-in)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -138,7 +138,7 @@ namespace Ezhuth
             if (int.TryParse(ConfigurationManager.AppSettings["AutoSaveIntervalMinutes"], out parsedInt) && parsedInt >= 1 && parsedInt <= 60)
                 _autoSaveIntervalMinutes = parsedInt;
 
-            Text = "Ezhuth Editor (എഴുത്ത്) v1.5.0 — Open Source Malayalam & English Editor";
+            Text = "Ezhuth Editor (എഴുത്ത്) v1.6.0 — Open Source Malayalam & English Editor";
             Width = S(1060);
             Height = S(700);
             StartPosition = FormStartPosition.CenterScreen;
@@ -385,6 +385,17 @@ namespace Ezhuth
             mKbdHelp.DropDownItems.Add("InScript Layout (Inscript.pdf)", null, delegate { LaunchLocal("Inscript.pdf"); });
             mHelp.DropDownItems.Add(mKbdHelp);
             mHelp.DropDownItems.Add("Open Source &License (MIT)", null, delegate { LaunchLocal("LICENSE"); });
+            mHelp.DropDownItems.Add(new ToolStripSeparator());
+            mHelp.DropDownItems.Add("Check for &Updates...", null,
+                delegate { EzhuthUpdater.CheckNowAsync(this, Icon, _dpiScale, "EzhuthEditor.exe"); });
+            ToolStripMenuItem mAutoUpdate = new ToolStripMenuItem("Check for Updates on Startup");
+            mAutoUpdate.Checked = EzhuthUpdater.IsAutoCheckEnabled();
+            mAutoUpdate.Click += delegate
+            {
+                mAutoUpdate.Checked = !mAutoUpdate.Checked;
+                EzhuthUpdater.SetAutoCheckEnabled(mAutoUpdate.Checked);
+            };
+            mHelp.DropDownItems.Add(mAutoUpdate);
             mHelp.DropDownItems.Add(new ToolStripSeparator());
             mHelp.DropDownItems.Add("&About Ezhuth (എഴുത്ത്)...", null, delegate { ShowEditorAboutDialog(); });
 
@@ -782,7 +793,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.5.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.6.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Unicode Editor", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -801,7 +812,7 @@ namespace Ezhuth
                         "Features: Offline Spell/Grammar (F7), Optional AI Assist, Clean Copy,\n" +
                         "Reading Time, Dark/Sepia Themes, HTML/PDF Export, Auto-Save.\n" +
                         "Bundled Fonts: Manjari, Gayathri, Meera, Rachana, Noto, Inter, DejaVu.\n\n" +
-                        "Developed by: Binoy Thomas (ബിനോയ് തോമസ്)"
+                        "Publisher: Blue Moon foundation\nDeveloped by: Binoy Thomas (ബിനോയ് തോമസ്)"
                 };
                 root.Controls.Add(lblBody);
 

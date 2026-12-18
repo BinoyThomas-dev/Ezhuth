@@ -80,7 +80,7 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
     total_fonts = sum(len(fam["files"]) for g in ("malayalam", "english") for fam in cat["bundled_offline_fonts"][g])
     assert total_fonts == 25
 
-    for cs in ["src/AssemblyInfo.cs", "src/EzhuthEngine.cs", "src/Ezhuth.cs", "src/EzhuthEditor.cs"]:
+    for cs in ["src/AssemblyInfo.cs", "src/EzhuthEngine.cs", "src/EzhuthFeatures.cs", "src/Ezhuth.cs", "src/EzhuthEditor.cs"]:
         src = open(os.path.join(ROOT, cs), "r", encoding="utf-8").read()
         assert "mdmerp.com" not in src and "216.15.199.42" not in src
         assert '$"' not in src, f"C# 6+ interpolated string found in {cs}"
@@ -97,11 +97,56 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
     assert "RICHEDIT50W" in ed_src and "msftedit.dll" in ed_src
     assert "_statsDebounceTimer" in ed_src
 
+    feat_src = open(os.path.join(ROOT, "src/EzhuthFeatures.cs"), "r", encoding="utf-8").read()
+    assert "class EzhuthUpdater" in feat_src
+    assert "api.github.com/repos/BinoyThomas-dev/Ezhuth/releases/latest" in feat_src
+    assert "Unblock-File" in feat_src and "snippets.ini" in feat_src
+    assert "EzhuthUpdater.CheckNowAsync" in main_src and "EzhuthUpdater.CheckOnStartupAsync" in main_src
+    assert "EzhuthUpdater.CheckNowAsync" in ed_src
+
     print(f"[PASS] Ezhuth v1.4 DPI awareness, RICHEDIT50W anti-lag/anti-blur, direct PNG header icon, & {total_fonts} fonts verified.")
+
+
+
+def test_script_f1_conjuncts_regression():
+    """Regression tests for v1.5.2 F1 conjunct fixes (ള്ള, ഴ്ച, ഴ്വ, and all 23 geminates)."""
+    eng = KeyboardLayoutEngine()
+    eng.load_ini(os.path.join(ROOT, "MalayalamUnicodeEzhuthScript.ini"))
+
+    # Direct conjunct & real Malayalam word checks
+    cases = [
+        (["F1", ".", "."], "ള്ള"),
+        (["P", "F1", ".", "."], "ഉള്ള"),
+        (["w", "F1", ".", "."], "കള്ള"),
+        (["?", "r", "F1", ".", "."], "വെള്ള"),
+        (["w", "e", "F1", ">", "v"], "കാഴ്ച"),
+        (["w", "F1", ">", "r"], "കഴ്വ"),
+    ]
+    for keys, expected in cases:
+        eng.reset()
+        actual = eng.type_sequence(keys)
+        assert actual == expected, f"Keys {keys} produced {actual!r}, expected {expected!r}"
+
+    # Verify all 23 F1 geminate conjuncts (F1 + X + X == C + virama + C)
+    geminates = [
+        (".", "ള"), ("/", "ശ"), ("1", "ഡ"), ("2", "ട"), ("b", "ബ"),
+        ("c", "ഞ"), ("d", "ദ"), ("f", "ന"), ("g", "ണ"), ("h", "മ"),
+        ("i", "ല"), ("j", "ഗ"), ("n", "പ"), ("p", "ജ"), ("r", "വ"),
+        ("s", "സ"), ("t", "ര"), ("u", "യ"), ("v", "ച"), ("w", "ക"),
+        ("x", "റ"), ("y", "ത"), ("~", "ങ"),
+    ]
+    for key, ch in geminates:
+        eng.reset()
+        actual = eng.type_sequence(["F1", key, key])
+        expected = ch + "്" + ch
+        assert actual == expected, f"Geminate F1+{key}+{key} produced {actual!r}, expected {expected!r}"
+
+    print(f"[PASS] All {len(geminates)} F1 geminates + ഉള്ള/കള്ള/വെള്ള/കാഴ്ച/ഴ്വ regression tests verified.")
 
 
 if __name__ == "__main__":
     test_consolidated_keyboards()
+    test_script_f1_conjuncts_regression()
     test_converters()
     test_v14_fixes_icon_dpi_richedit50w_and_csharp()
-    print("\nALL EZHUTH v1.4 VERIFICATION TESTS PASSED!")
+    print("\nALL EZHUTH v1.6.0 VERIFICATION TESTS PASSED!")

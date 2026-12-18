@@ -37,12 +37,25 @@ jobs:
           "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:Ezhuth.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthFeatures.cs src\Ezhuth.cs
           "%CSC%" /nologo /target:winexe /optimize+ /win32icon:Ezhuth.ico /out:EzhuthEditor.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Configuration.dll src\AssemblyInfo.cs src\EzhuthEngine.cs src\EzhuthFeatures.cs src\EzhuthEditor.cs
 
+      - name: Authenticode Sign Executables (when CODESIGN_CERT_BASE64 secret is configured)
+        if: ${{ env.CODESIGN_CERT_BASE64 != '' }}
+        shell: pwsh
+        env:
+          CODESIGN_CERT_BASE64: ${{ secrets.CODESIGN_CERT_BASE64 }}
+          CODESIGN_CERT_PASSWORD: ${{ secrets.CODESIGN_CERT_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "bluemoon_codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODESIGN_CERT_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          & $signtool sign /f $pfxPath /p $env:CODESIGN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 Ezhuth.exe EzhuthEditor.exe
+          Remove-Item $pfxPath -Force
+
       - name: Package standalone Windows release ZIP
         shell: pwsh
         run: |
           $stage = "release_stage\Ezhuth"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Path Ezhuth.exe, EzhuthEditor.exe, Ezhuth.exe.config, EzhuthEditor.exe.config, Ezhuth.ico, Ezhuth.svg, Ezhuth.png, BASE.INI, *.ini, Ignore.txt, UnicodetoASCIIML.txt, Script.pdf, Inscript.pdf, install_ezhuth.bat, build_exe.bat, ezhuth.bat, uninstall_ezhuth.bat, install_more_fonts.ps1, README.md, LICENSE -Destination $stage -Force
+          Copy-Item -Path Ezhuth.exe, EzhuthEditor.exe, Ezhuth.exe.config, EzhuthEditor.exe.config, Ezhuth.ico, Ezhuth.svg, Ezhuth.png, BASE.INI, *.ini, Ignore.txt, UnicodetoASCIIML.txt, Script.pdf, Inscript.pdf, install_ezhuth.bat, build_exe.bat, ezhuth.bat, uninstall_ezhuth.bat, sign_ezhuth.ps1, install_more_fonts.ps1, README.md, CHANGELOG.md, LICENSE -Destination $stage -Force
           Copy-Item -Path convertor, dict, fonts, src -Destination $stage -Recurse -Force
           Compress-Archive -Path "release_stage\Ezhuth" -DestinationPath "Ezhuth-Windows-Standalone.zip" -Force
 

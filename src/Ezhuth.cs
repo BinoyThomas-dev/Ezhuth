@@ -1,6 +1,6 @@
-// Ezhuth (എഴുത്ത്) v1.5.0 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
+// Ezhuth (എഴുത്ത്) v1.6.0 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
 // Developed by Binoy Thomas | Open Source Software (MIT License)
-// New in v1.5.0:
+// New in v1.6.0:
 // - Per-App Language Memory (auto-remembers Malayalam vs English per app window)
 // - Global Quick Snippets / Text Expander (type ;krl + Space -> കേരളം anywhere on Windows)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -345,6 +345,7 @@ namespace Ezhuth
             _trayIcon.DoubleClick += delegate { RestoreFloatingBar(); };
 
             FormClosing += delegate { CleanupHookAndTray(); };
+            Shown += delegate { EzhuthUpdater.CheckOnStartupAsync(this, _baseAppIcon, _dpiScale, "Ezhuth.exe"); };
             UpdateStatusDisplay();
 
             _hookProc = HookCallback;
@@ -566,6 +567,17 @@ namespace Ezhuth
             mHelp.DropDownItems.Add(mCharts);
             mHelp.DropDownItems.Add("Open Source &License (MIT)", null, delegate { LaunchFile("LICENSE"); });
             mHelp.DropDownItems.Add(new ToolStripSeparator());
+            mHelp.DropDownItems.Add("Check for &Updates...", null,
+                delegate { EzhuthUpdater.CheckNowAsync(this, _baseAppIcon, _dpiScale, "Ezhuth.exe"); });
+            ToolStripMenuItem mAutoUpdate = new ToolStripMenuItem("Check for Updates on Startup");
+            mAutoUpdate.Checked = EzhuthUpdater.IsAutoCheckEnabled();
+            mAutoUpdate.Click += delegate
+            {
+                mAutoUpdate.Checked = !mAutoUpdate.Checked;
+                EzhuthUpdater.SetAutoCheckEnabled(mAutoUpdate.Checked);
+            };
+            mHelp.DropDownItems.Add(mAutoUpdate);
+            mHelp.DropDownItems.Add(new ToolStripSeparator());
             mHelp.DropDownItems.Add("&About Ezhuth (എഴുത്ത്)...", null,
                 delegate { ShowAboutDialog(this, _baseAppIcon, _logoImage, _currentLang, _currentLayout, _engine.RuleCount, _dpiScale); });
 
@@ -745,6 +757,8 @@ namespace Ezhuth
             menu.Items.Add("On-Screen Keymap [F12]", null, delegate { ToggleKeymapPopup(); });
             menu.Items.Add("Open Ezhuth Editor...", null, delegate { LaunchFile("EzhuthEditor.exe"); });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Check for Updates...", null,
+                delegate { EzhuthUpdater.CheckNowAsync(this, _baseAppIcon, _dpiScale, "Ezhuth.exe"); });
             menu.Items.Add("About Ezhuth (എഴുത്ത്)...", null,
                 delegate { ShowAboutDialog(this, _baseAppIcon, _logoImage, _currentLang, _currentLayout, _engine.RuleCount, _dpiScale); });
             menu.Items.Add("Quit", null, delegate { Close(); });
@@ -783,7 +797,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.5.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.6.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Typing Utility", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -804,7 +818,7 @@ namespace Ezhuth
                         "Bundled Fonts: Manjari, Gayathri, Meera, Rachana, Noto, Inter, DejaVu\n\n" +
                         "Active Layout: " + lang + " — " + layout + (rules > 0 ? " (" + rules + " rules)" : "") + "\n" +
                         "Shortcuts: F2 (ML/EN) | F1/F4 (Conjuncts) | F12 (Keymap) | Esc (Reset)\n\n" +
-                        "Developed by: Binoy Thomas (ബിനോയ് തോമസ്)"
+                        "Publisher: Blue Moon foundation\nDeveloped by: Binoy Thomas (ബിനോയ് തോമസ്)"
                 };
                 root.Controls.Add(lblBody);
 
