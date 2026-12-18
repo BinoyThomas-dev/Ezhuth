@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Automated verification test suite for Ezhuth (എഴുത്ത്) v1.4."""
 import json
 import os
@@ -141,7 +141,7 @@ def test_script_f1_conjuncts_regression():
         expected = ch + "്" + ch
         assert actual == expected, f"Geminate F1+{key}+{key} produced {actual!r}, expected {expected!r}"
 
-    print(f"[PASS] All {len(geminates)} F1 geminates + ഉള്ള/കള്ള/വെള്ള/കാഴ്ച/ഴ്വ regression tests verified.")
+    print(f"[PASS] All {len(geminates)} F1 geminates + lla/zhcha/zhva conjunct regression tests verified.")
 
 
 if __name__ == "__main__":
