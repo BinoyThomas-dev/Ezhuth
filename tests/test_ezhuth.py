@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Automated verification test suite for Ezhuth (എഴുത്ത്) v1.4."""
 import json
 import os
@@ -104,6 +104,16 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
     assert "EzhuthUpdater.CheckNowAsync" in main_src and "EzhuthUpdater.CheckOnStartupAsync" in main_src
     assert "EzhuthUpdater.CheckNowAsync" in ed_src
 
+    assert "DwmSetWindowAttribute" in main_src and "ApplyRoundedRegion" in main_src
+    assert "WM_NCHITTEST" in main_src and "HTLEFT" in main_src and "HTRIGHT" in main_src
+    assert "DrawTrafficDot" in main_src
+    iss_path = os.path.join(ROOT, "installer/EzhuthSetup.iss")
+    assert os.path.exists(iss_path), "Inno Setup script missing"
+    iss_src = open(iss_path, "r", encoding="utf-8-sig").read()
+    assert "Blue Moon foundation" in iss_src and "Ezhuth-Setup-Windows" in iss_src
+    wf_src = open(os.path.join(ROOT, ".github/workflows/release.yml"), "r", encoding="utf-8").read()
+    assert "Ezhuth-Setup-Windows.exe" in wf_src and "EzhuthSetup.iss" in wf_src
+
     print(f"[PASS] Ezhuth v1.4 DPI awareness, RICHEDIT50W anti-lag/anti-blur, direct PNG header icon, & {total_fonts} fonts verified.")
 
 
@@ -149,4 +159,4 @@ if __name__ == "__main__":
     test_script_f1_conjuncts_regression()
     test_converters()
     test_v14_fixes_icon_dpi_richedit50w_and_csharp()
-    print("\nALL EZHUTH v1.6.0 VERIFICATION TESTS PASSED!")
+    print("\nALL EZHUTH v1.6.1 VERIFICATION TESTS PASSED!")

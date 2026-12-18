@@ -1,9 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Ezhuth (എഴുത്ത്) - Standalone Open-Source Installer v1.6.0
+title Ezhuth (എഴുത്ത്) - Standalone Open-Source Installer v1.6.1
 
 echo =====================================================================
-echo   Ezhuth (Malayalam ^& English Open-Source Typing Suite) - Setup v1.6.0
+echo   Ezhuth (Malayalam ^& English Open-Source Typing Suite) - Setup v1.6.1
 echo   Developed by Binoy Thomas (MIT Open Source License)
 echo =====================================================================
 echo.
@@ -63,7 +63,7 @@ copy /Y "%SRC_DIR%fonts\malayalam\*.*" "%INSTALL_DIR%\fonts\malayalam\" >nul
 copy /Y "%SRC_DIR%fonts\english\*.*" "%INSTALL_DIR%\fonts\english\" >nul
 copy /Y "%SRC_DIR%src\*.cs" "%INSTALL_DIR%\src\" >nul
 
-echo [3/5] Building native standalone Ezhuth.exe and EzhuthEditor.exe (v1.6.0)...
+echo [3/5] Building native standalone Ezhuth.exe and EzhuthEditor.exe (v1.6.1)...
 "%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%INSTALL_DIR%\Ezhuth.ico" /out:"%INSTALL_DIR%\Ezhuth.exe" ^
     /reference:System.Windows.Forms.dll ^
     /reference:System.Drawing.dll ^
@@ -113,7 +113,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 
 echo.
 echo =====================================================================
-echo   Installation Complete! (Ezhuth v1.6.0)
+echo   Installation Complete! (Ezhuth v1.6.1)
 echo   Installed to: %INSTALL_DIR%
 echo =====================================================================
 echo.

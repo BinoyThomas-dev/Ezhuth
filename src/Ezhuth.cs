@@ -1,6 +1,6 @@
-// Ezhuth (എഴുത്ത്) v1.6.0 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
+// Ezhuth (എഴുത്ത്) v1.6.1 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
 // Developed by Binoy Thomas | Open Source Software (MIT License)
-// New in v1.6.0:
+// New in v1.6.1:
 // - Per-App Language Memory (auto-remembers Malayalam vs English per app window)
 // - Global Quick Snippets / Text Expander (type ;krl + Space -> കേരളം anywhere on Windows)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -21,33 +21,33 @@ namespace Ezhuth
 {
     internal class EzhuthMenuColorTable : ProfessionalColorTable
     {
-        public override Color MenuStripGradientBegin { get { return Color.FromArgb(247, 243, 232); } }
-        public override Color MenuStripGradientEnd { get { return Color.FromArgb(247, 243, 232); } }
-        public override Color ToolStripDropDownBackground { get { return Color.FromArgb(252, 250, 245); } }
-        public override Color ImageMarginGradientBegin { get { return Color.FromArgb(240, 236, 224); } }
-        public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(240, 236, 224); } }
-        public override Color ImageMarginGradientEnd { get { return Color.FromArgb(240, 236, 224); } }
-        public override Color MenuItemSelected { get { return Color.FromArgb(215, 240, 234); } }
-        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(215, 240, 234); } }
-        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(215, 240, 234); } }
+        public override Color MenuStripGradientBegin { get { return Color.FromArgb(250, 251, 253); } }
+        public override Color MenuStripGradientEnd { get { return Color.FromArgb(245, 247, 250); } }
+        public override Color ToolStripDropDownBackground { get { return Color.FromArgb(252, 253, 255); } }
+        public override Color ImageMarginGradientBegin { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color ImageMarginGradientEnd { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color MenuItemSelected { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(228, 244, 239); } }
         public override Color MenuItemBorder { get { return Color.FromArgb(14, 138, 107); } }
-        public override Color MenuBorder { get { return Color.FromArgb(14, 138, 107); } }
+        public override Color MenuBorder { get { return Color.FromArgb(203, 213, 225); } }
         public override Color MenuItemPressedGradientBegin { get { return Color.FromArgb(14, 138, 107); } }
-        public override Color MenuItemPressedGradientEnd { get { return Color.FromArgb(10, 47, 87); } }
-        public override Color CheckBackground { get { return Color.FromArgb(204, 240, 230); } }
-        public override Color CheckSelectedBackground { get { return Color.FromArgb(180, 232, 218); } }
+        public override Color MenuItemPressedGradientEnd { get { return Color.FromArgb(10, 92, 76); } }
+        public override Color CheckBackground { get { return Color.FromArgb(209, 242, 235); } }
+        public override Color CheckSelectedBackground { get { return Color.FromArgb(182, 232, 220); } }
     }
 
     internal class EzhuthMenuRenderer : ToolStripProfessionalRenderer
     {
-        public EzhuthMenuRenderer() : base(new EzhuthMenuColorTable()) { }
+        public EzhuthMenuRenderer() : base(new EzhuthMenuColorTable()) { RoundedEdges = true; }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             if (e.Item.Pressed && e.ToolStrip is MenuStrip)
                 e.TextColor = Color.White;
             else
-                e.TextColor = Color.FromArgb(10, 61, 98);
+                e.TextColor = Color.FromArgb(30, 41, 59);
             base.OnRenderItemText(e);
         }
     }
@@ -81,7 +81,13 @@ namespace Ezhuth
         private const uint KEYEVENTF_UNICODE = 0x0004;
 
         private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int WM_NCHITTEST = 0x84;
         private const int HT_CAPTION = 0x2;
+        private const int HTLEFT = 10;
+        private const int HTRIGHT = 11;
+        private const int CS_DROPSHADOW = 0x00020000;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
 
         public const string DeveloperLinkedInUrl = "https://www.linkedin.com/in/binoythomas7";
 
@@ -174,6 +180,9 @@ namespace Ezhuth
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private readonly string _appDir;
         private readonly KeyboardLayoutEngine _engine;
         private readonly SnippetStore _snippets;
@@ -201,8 +210,13 @@ namespace Ezhuth
         private int _toggleVk = VK_F2;
 
         private Panel _headerPanel;
-        private Label _lblTitle;
-        private Label _lblBadge;
+        private Rectangle _rcDotClose;
+        private Rectangle _rcDotMin;
+        private Rectangle _rcDotToggle;
+        private Rectangle _rcPillBadge;
+        private bool _hoverDots = false;
+        private bool _hoverPill = false;
+        private string _badgeText = "ML • Script";
         private ToolStripMenuItem _mnuFileToggle;
         private ToolStripMenuItem _mnuAlwaysOnTop;
         private ToolStripMenuItem _mnuPerAppMemory;
@@ -270,73 +284,41 @@ namespace Ezhuth
             TopMost = true;
             ShowInTaskbar = true;
             DoubleBuffered = true;
-            BackColor = Color.FromArgb(10, 47, 87);
-            Padding = new Padding(1);
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            BackColor = Color.FromArgb(245, 247, 250);
+            Padding = new Padding(S(4), 1, S(4), 1);
             if (_baseAppIcon != null) Icon = _baseAppIcon;
 
             MenuStrip mainMenu = BuildMainMenuBar();
             mainMenu.Dock = DockStyle.Fill;
 
-            int headerH = S(34);
-            int menuH = Math.Max(S(28), mainMenu.GetPreferredSize(Size.Empty).Height + S(4));
-            int minBarW = S(410);
-            int menuPrefW = mainMenu.GetPreferredSize(Size.Empty).Width + S(16);
-            int barW = Math.Max(minBarW, menuPrefW);
+            int headerH = S(30);
+            int menuH = Math.Max(S(24), mainMenu.GetPreferredSize(Size.Empty).Height + S(2));
+            int menuPrefW = mainMenu.GetPreferredSize(Size.Empty).Width + S(20);
+            int minBarW = Math.Max(S(340), menuPrefW);
+            int barW = minBarW;
             int barH = headerH + menuH + 2;
 
+            MinimumSize = new Size(minBarW, barH);
+            MaximumSize = new Size(S(640), barH);
             ClientSize = new Size(barW, barH);
             StartPosition = FormStartPosition.Manual;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Left + (wa.Width - barW) / 2, wa.Top + S(12));
 
-            _headerPanel = new Panel() { Dock = DockStyle.Top, Height = headerH };
+            _headerPanel = new Panel() { Dock = DockStyle.Top, Height = headerH, BackColor = Color.Transparent };
+            typeof(Panel).InvokeMember("DoubleBuffered",
+                System.Reflection.BindingFlags.SetProperty | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                null, _headerPanel, new object[] { true });
             _headerPanel.Paint += OnHeaderPaint;
-            _headerPanel.MouseDown += OnHeaderDrag;
-
-            Button btnClose = CreateChromeButton("×", Color.White, Color.FromArgb(185, 28, 28), Color.FromArgb(220, 38, 38));
-            btnClose.Dock = DockStyle.Right;
-            btnClose.Click += delegate { Close(); };
-
-            Button btnMin = CreateChromeButton("-", Color.White, Color.FromArgb(40, 255, 255, 255), Color.FromArgb(80, 255, 255, 255));
-            btnMin.Dock = DockStyle.Right;
-            btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
-
-            Panel badgeHost = new Panel() { Dock = DockStyle.Right, Width = S(104), BackColor = Color.Transparent, Padding = new Padding(S(2), S(5), S(6), S(5)) };
-            badgeHost.MouseDown += OnHeaderDrag;
-
-            _lblBadge = new Label()
-            {
-                Text = "ML • Script",
-                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(10, 47, 87),
-                BackColor = Color.FromArgb(255, 233, 168),
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Cursor = Cursors.Hand
-            };
-            _lblBadge.Click += delegate { ToggleActive(); };
-            badgeHost.Controls.Add(_lblBadge);
-
-            _lblTitle = new Label()
-            {
-                Text = "Ezhuth (എഴുത്ത്)",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.Transparent,
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(30), 0, 0, 0),
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            _lblTitle.MouseDown += OnHeaderDrag;
-
-            _headerPanel.Controls.Add(_lblTitle);
-            _headerPanel.Controls.Add(badgeHost);
-            _headerPanel.Controls.Add(btnMin);
-            _headerPanel.Controls.Add(btnClose);
+            _headerPanel.MouseMove += OnHeaderMouseMove;
+            _headerPanel.MouseLeave += OnHeaderMouseLeave;
+            _headerPanel.MouseDown += OnHeaderMouseDown;
 
             Controls.Add(mainMenu);
             Controls.Add(_headerPanel);
             MainMenuStrip = mainMenu;
+            ApplyRoundedRegion();
 
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = CreateTrayIcon(_isActive);
@@ -389,52 +371,214 @@ namespace Ezhuth
             return null;
         }
 
-        private Button CreateChromeButton(string symbol, Color fg, Color bg, Color hoverBg)
+        protected override CreateParams CreateParams
         {
-            Button btn = new Button();
-            btn.Text = symbol;
-            btn.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-            btn.ForeColor = fg;
-            btn.BackColor = bg;
-            btn.FlatStyle = FlatStyle.Flat;
-            btn.FlatAppearance.BorderSize = 0;
-            btn.FlatAppearance.MouseOverBackColor = hoverBg;
-            btn.FlatAppearance.MouseDownBackColor = hoverBg;
-            btn.Width = S(32);
-            btn.TabStop = false;
-            btn.Cursor = Cursors.Hand;
-            btn.TextAlign = ContentAlignment.MiddleCenter;
-            return btn;
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int pref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch { }
+            ApplyRoundedRegion();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            ApplyRoundedRegion();
+            if (_headerPanel != null) _headerPanel.Invalidate();
+            Invalidate();
+        }
+
+        private static GraphicsPath CreateRoundedRectPath(Rectangle bounds, int radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0) { path.AddRectangle(bounds); return path; }
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private void ApplyRoundedRegion()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            using (GraphicsPath gp = CreateRoundedRectPath(new Rectangle(0, 0, Width, Height), S(11)))
+            {
+                Region old = Region;
+                Region = new Region(gp);
+                if (old != null) old.Dispose();
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle borderRect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath gp = CreateRoundedRectPath(borderRect, S(11)))
+            using (Pen borderPen = new Pen(Color.FromArgb(196, 206, 218), 1.2f))
+            {
+                e.Graphics.DrawPath(borderPen, gp);
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_NCHITTEST)
+            {
+                base.WndProc(ref m);
+                int lParam = m.LParam.ToInt32();
+                Point pt = PointToClient(new Point((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF)));
+                int grip = S(6);
+                if (pt.X <= grip) { m.Result = (IntPtr)HTLEFT; return; }
+                if (pt.X >= ClientSize.Width - grip) { m.Result = (IntPtr)HTRIGHT; return; }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void UpdateHeaderHitRects(Rectangle r)
+        {
+            int dotD = S(11);
+            int dotY = (r.Height - dotD) / 2;
+            int gap = S(7);
+            int x0 = S(8);
+            _rcDotClose = new Rectangle(x0, dotY, dotD, dotD);
+            _rcDotMin = new Rectangle(x0 + dotD + gap, dotY, dotD, dotD);
+            _rcDotToggle = new Rectangle(x0 + (dotD + gap) * 2, dotY, dotD, dotD);
+
+            int pillW = S(92);
+            int pillH = S(20);
+            _rcPillBadge = new Rectangle(r.Right - pillW - S(6), (r.Height - pillH) / 2, pillW, pillH);
         }
 
         private void OnHeaderPaint(object sender, PaintEventArgs e)
         {
             Rectangle r = _headerPanel.ClientRectangle;
             if (r.Width <= 0 || r.Height <= 0) return;
+            UpdateHeaderHitRects(r);
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            // Mac-style subtle frosted light title bar gradient
             using (LinearGradientBrush br = new LinearGradientBrush(
-                r, Color.FromArgb(14, 138, 107), Color.FromArgb(10, 47, 87), LinearGradientMode.Horizontal))
+                r, Color.FromArgb(248, 250, 252), Color.FromArgb(236, 241, 247), LinearGradientMode.Vertical))
             {
-                e.Graphics.FillRectangle(br, r);
+                g.FillRectangle(br, r);
             }
+
+            // Hairline bottom separator
+            using (Pen sep = new Pen(Color.FromArgb(212, 220, 230), 1f))
+                g.DrawLine(sep, 0, r.Height - 1, r.Width, r.Height - 1);
+
+            // macOS traffic-light buttons: Red (Close), Yellow (Minimize), Green (Toggle ML/EN)
+            DrawTrafficDot(g, _rcDotClose, Color.FromArgb(255, 95, 86), Color.FromArgb(224, 68, 62), _hoverDots ? "×" : null, Color.FromArgb(120, 20, 16));
+            DrawTrafficDot(g, _rcDotMin, Color.FromArgb(255, 189, 46), Color.FromArgb(222, 161, 35), _hoverDots ? "–" : null, Color.FromArgb(130, 82, 8));
+            DrawTrafficDot(g, _rcDotToggle, Color.FromArgb(39, 201, 63), Color.FromArgb(26, 171, 41), _hoverDots ? "⇄" : null, Color.FromArgb(12, 92, 24));
+
+            // Logo + Title cleanly aligned between traffic lights and status pill
+            int contentLeft = _rcDotToggle.Right + S(10);
             if (_logoImage != null)
             {
-                int sz = S(20);
-                int y = (r.Height - sz) / 2;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                e.Graphics.DrawImage(_logoImage, new Rectangle(S(6), y, sz, sz));
+                int sz = S(16);
+                int ly = (r.Height - sz) / 2;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(_logoImage, new Rectangle(contentLeft, ly, sz, sz));
+                contentLeft += sz + S(5);
             }
-            using (Pen goldPen = new Pen(Color.FromArgb(244, 183, 64), 1.5f))
-                e.Graphics.DrawLine(goldPen, 0, r.Height - 1, r.Width, r.Height - 1);
+
+            int titleMaxW = Math.Max(S(40), _rcPillBadge.Left - contentLeft - S(6));
+            Rectangle titleRect = new Rectangle(contentLeft, 0, titleMaxW, r.Height);
+            using (Font tf = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, "Ezhuth (എഴുത്ത്)", tf, titleRect, Color.FromArgb(15, 23, 42),
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+
+            // Rounded pill status badge (ML / EN toggle)
+            Color pillBg = _isActive
+                ? (_hoverPill ? Color.FromArgb(11, 118, 91) : Color.FromArgb(14, 138, 107))
+                : (_hoverPill ? Color.FromArgb(203, 213, 225) : Color.FromArgb(222, 229, 238));
+            Color pillFg = _isActive ? Color.White : Color.FromArgb(51, 65, 85);
+
+            using (GraphicsPath pillPath = CreateRoundedRectPath(_rcPillBadge, _rcPillBadge.Height / 2))
+            using (SolidBrush pb = new SolidBrush(pillBg))
+            {
+                g.FillPath(pb, pillPath);
+            }
+            using (Font pf = new Font("Segoe UI", 7.4f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, _badgeText, pf, _rcPillBadge, pillFg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
         }
 
-        private void OnHeaderDrag(object sender, MouseEventArgs e)
+        private void DrawTrafficDot(Graphics g, Rectangle rc, Color fill, Color rim, string glyph, Color glyphColor)
         {
-            if (e.Button == MouseButtons.Left)
+            using (SolidBrush b = new SolidBrush(fill))
+                g.FillEllipse(b, rc);
+            using (Pen p = new Pen(rim, 0.9f))
+                g.DrawEllipse(p, rc);
+            if (!string.IsNullOrEmpty(glyph))
             {
-                ReleaseCapture();
-                SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
+                using (Font gf = new Font("Segoe UI", 6.5f, FontStyle.Bold))
+                {
+                    TextRenderer.DrawText(g, glyph, gf, new Rectangle(rc.X - 1, rc.Y - 1, rc.Width + 2, rc.Height + 2),
+                        glyphColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
             }
+        }
+
+        private void OnHeaderMouseMove(object sender, MouseEventArgs e)
+        {
+            Rectangle cluster = Rectangle.Union(_rcDotClose, _rcDotToggle);
+            cluster.Inflate(S(3), S(3));
+            bool overDots = cluster.Contains(e.Location);
+            bool overPill = _rcPillBadge.Contains(e.Location);
+            _headerPanel.Cursor = (overDots || overPill) ? Cursors.Hand : Cursors.Default;
+            if (overDots != _hoverDots || overPill != _hoverPill)
+            {
+                _hoverDots = overDots;
+                _hoverPill = overPill;
+                _headerPanel.Invalidate();
+            }
+        }
+
+        private void OnHeaderMouseLeave(object sender, EventArgs e)
+        {
+            if (_hoverDots || _hoverPill)
+            {
+                _hoverDots = false;
+                _hoverPill = false;
+                _headerPanel.Invalidate();
+            }
+        }
+
+        private void OnHeaderMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (_rcDotClose.Contains(e.Location)) { Close(); return; }
+            if (_rcDotMin.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
+            if (_rcDotToggle.Contains(e.Location) || _rcPillBadge.Contains(e.Location)) { ToggleActive(); return; }
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
         }
 
         private static int ParseToggleKey(string name)
@@ -797,7 +941,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.6.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.6.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Typing Utility", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -918,18 +1062,15 @@ namespace Ezhuth
             string shortLayout = GetShortLayoutName();
             if (_isActive)
             {
-                _lblBadge.Text = "ML • " + shortLayout;
-                _lblBadge.BackColor = Color.FromArgb(255, 233, 168);
-                _lblBadge.ForeColor = Color.FromArgb(10, 47, 87);
+                _badgeText = "ML • " + shortLayout;
                 Text = "Ezhuth — ML (" + shortLayout + ")";
             }
             else
             {
-                _lblBadge.Text = "EN • Paused";
-                _lblBadge.BackColor = Color.FromArgb(203, 213, 225);
-                _lblBadge.ForeColor = Color.FromArgb(51, 65, 85);
+                _badgeText = "EN • Paused";
                 Text = "Ezhuth — EN (F2)";
             }
+            if (_headerPanel != null) _headerPanel.Invalidate();
 
             _trayIcon.Icon = CreateTrayIcon(_isActive);
             string tip = _isActive ? ("Ezhuth: " + shortLayout + " (Malayalam)") : "Ezhuth: English (Paused - F2 to resume)";

@@ -1,6 +1,6 @@
-// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.6.0 - High-DPI Modern Malayalam & English Unicode Editor
+// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.6.1 - High-DPI Modern Malayalam & English Unicode Editor
 // Developed by Binoy Thomas | MIT License
-// New in v1.6.0:
+// New in v1.6.1:
 // - Offline Malayalam & English Spell + Grammar + Orthography Checker (F7)
 // - Optional AI Proofread & Grammar Assist (Local Ollama or Gemini API — 100% opt-in)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -138,7 +138,7 @@ namespace Ezhuth
             if (int.TryParse(ConfigurationManager.AppSettings["AutoSaveIntervalMinutes"], out parsedInt) && parsedInt >= 1 && parsedInt <= 60)
                 _autoSaveIntervalMinutes = parsedInt;
 
-            Text = "Ezhuth Editor (എഴുത്ത്) v1.6.0 — Open Source Malayalam & English Editor";
+            Text = "Ezhuth Editor (എഴുത്ത്) v1.6.1 — Open Source Malayalam & English Editor";
             Width = S(1060);
             Height = S(700);
             StartPosition = FormStartPosition.CenterScreen;
@@ -793,7 +793,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.6.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.6.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Unicode Editor", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
