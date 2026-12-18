@@ -6,7 +6,7 @@ All notable changes to **എഴുത്ത് (Ezhuth)** are documented in this
 
 ### Added
 
-* **Mac-Style Floating Bar Redesign:** Lightly rounded corners (Windows 11 DWM + GDI+ rounded region with soft drop shadow), frosted light title bar, macOS-style traffic-light controls (Close, Minimize, Quick Toggle ML/EN with hover glyphs), rounded status pill badge, and a sleeker compact footprint (`~340px` × `56px`).
+* **Mac-Style Floating Bar & Editor Redesign:** Both `Ezhuth.exe` and `EzhuthEditor.exe` now share a cohesive macOS-inspired design — Lightly rounded corners (Windows 11 DWM + GDI+ rounded region with soft drop shadow), frosted light title bar, macOS-style traffic-light controls (Close, Minimize, Quick Toggle ML/EN with hover glyphs), rounded status pill badge, and a sleeker compact footprint (`~340px` × `56px`).
 * **Adjustable Width Without Squeezing:** Drag the left or right edge of the floating bar to widen or narrow it smoothly; minimum width is locked to fit all menu items and buttons comfortably.
 * **Standalone Windows Installer (`.exe`) on GitHub Releases:** Added Inno Setup script (`installer/EzhuthSetup.iss`) and updated GitHub Actions to publish **`Ezhuth-Setup-Windows.exe`** alongside `Ezhuth-Windows-Standalone.zip` on every release.
 

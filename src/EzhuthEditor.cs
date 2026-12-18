@@ -55,12 +55,84 @@ namespace Ezhuth
         }
     }
 
+    internal class MacEditorColorTable : ProfessionalColorTable
+    {
+        public override Color MenuStripGradientBegin { get { return Color.FromArgb(250, 251, 253); } }
+        public override Color MenuStripGradientEnd { get { return Color.FromArgb(245, 247, 250); } }
+        public override Color ToolStripGradientBegin { get { return Color.FromArgb(248, 250, 252); } }
+        public override Color ToolStripGradientMiddle { get { return Color.FromArgb(245, 247, 250); } }
+        public override Color ToolStripGradientEnd { get { return Color.FromArgb(241, 245, 249); } }
+        public override Color ToolStripBorder { get { return Color.FromArgb(216, 224, 234); } }
+        public override Color ToolStripDropDownBackground { get { return Color.FromArgb(252, 253, 255); } }
+        public override Color ImageMarginGradientBegin { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color ImageMarginGradientEnd { get { return Color.FromArgb(244, 247, 250); } }
+        public override Color MenuItemSelected { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color MenuItemBorder { get { return Color.FromArgb(14, 138, 107); } }
+        public override Color MenuBorder { get { return Color.FromArgb(203, 213, 225); } }
+        public override Color MenuItemPressedGradientBegin { get { return Color.FromArgb(14, 138, 107); } }
+        public override Color MenuItemPressedGradientEnd { get { return Color.FromArgb(10, 92, 76); } }
+        public override Color ButtonSelectedHighlight { get { return Color.FromArgb(228, 244, 239); } }
+        public override Color ButtonSelectedBorder { get { return Color.FromArgb(14, 138, 107); } }
+        public override Color ButtonPressedHighlight { get { return Color.FromArgb(204, 236, 226); } }
+        public override Color CheckBackground { get { return Color.FromArgb(209, 242, 235); } }
+        public override Color CheckSelectedBackground { get { return Color.FromArgb(182, 232, 220); } }
+    }
+
+    internal class MacEditorRenderer : ToolStripProfessionalRenderer
+    {
+        public MacEditorRenderer() : base(new MacEditorColorTable()) { RoundedEdges = true; }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item.Pressed && e.ToolStrip is MenuStrip)
+                e.TextColor = Color.White;
+            else
+                e.TextColor = Color.FromArgb(30, 41, 59);
+            base.OnRenderItemText(e);
+        }
+    }
+
     public class EzhuthEditorForm : Form
     {
         private const string DeveloperLinkedInUrl = "https://www.linkedin.com/in/binoythomas7";
 
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int WM_NCHITTEST = 0x84;
+        private const int HT_CAPTION = 0x2;
+        private const int HTLEFT = 10;
+        private const int HTRIGHT = 11;
+        private const int HTTOP = 12;
+        private const int HTTOPLEFT = 13;
+        private const int HTTOPRIGHT = 14;
+        private const int HTBOTTOM = 15;
+        private const int HTBOTTOMLEFT = 16;
+        private const int HTBOTTOMRIGHT = 17;
+        private const int CS_DROPSHADOW = 0x00020000;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private readonly Panel _macHeaderPanel;
+        private Rectangle _rcDotClose;
+        private Rectangle _rcDotMin;
+        private Rectangle _rcDotMax;
+        private Rectangle _rcThemePill;
+        private bool _hoverDots = false;
+        private bool _hoverThemePill = false;
 
         private readonly ModernRichTextBox _editor;
         private readonly ComboBox _fontBox;
@@ -139,14 +211,40 @@ namespace Ezhuth
                 _autoSaveIntervalMinutes = parsedInt;
 
             Text = "Ezhuth Editor (എഴുത്ത്) v1.6.1 — Open Source Malayalam & English Editor";
-            Width = S(1060);
-            Height = S(700);
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.None;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            BackColor = Color.FromArgb(245, 247, 250);
+            Padding = new Padding(S(4), 1, S(4), S(4));
+            MinimumSize = new Size(S(680), S(420));
+            Width = S(980);
+            Height = S(660);
             StartPosition = FormStartPosition.CenterScreen;
             ApplyWindowIcon();
 
+            MacEditorRenderer macRenderer = new MacEditorRenderer();
+
+            _macHeaderPanel = new Panel() { Dock = DockStyle.Top, Height = S(34), BackColor = Color.Transparent };
+            typeof(Panel).InvokeMember("DoubleBuffered",
+                System.Reflection.BindingFlags.SetProperty | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                null, _macHeaderPanel, new object[] { true });
+            _macHeaderPanel.Paint += OnMacHeaderPaint;
+            _macHeaderPanel.MouseMove += OnMacHeaderMouseMove;
+            _macHeaderPanel.MouseLeave += OnMacHeaderMouseLeave;
+            _macHeaderPanel.MouseDown += OnMacHeaderMouseDown;
+            _macHeaderPanel.DoubleClick += delegate { ToggleMaximizeWindow(); };
+
             _menu = BuildMenu();
+            _menu.Renderer = macRenderer;
+            _menu.Font = new Font("Segoe UI", 8.8f);
+            _menu.Padding = new Padding(S(6), S(2), S(6), S(2));
+
             _toolbar = new ToolStrip();
-            _toolbar.BackColor = Color.FromArgb(247, 243, 232);
+            _toolbar.Renderer = macRenderer;
+            _toolbar.GripStyle = ToolStripGripStyle.Hidden;
+            _toolbar.Padding = new Padding(S(6), S(2), S(6), S(2));
+            _toolbar.BackColor = Color.FromArgb(246, 248, 251);
 
             _fontBox = new ComboBox() { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(200) };
             PopulateFonts(_fontBox, defaultFont);
@@ -203,11 +301,17 @@ namespace Ezhuth
             _statusBar.Items.Add(_statusAutoSave);
             _statusBar.Items.Add(_statusStats);
 
+            _statusBar.Renderer = macRenderer;
+            _statusBar.BackColor = Color.FromArgb(245, 247, 250);
+            _statusBar.SizingGrip = false;
+
             Controls.Add(_editor);
             Controls.Add(_toolbar);
             Controls.Add(_menu);
+            Controls.Add(_macHeaderPanel);
             Controls.Add(_statusBar);
             MainMenuStrip = _menu;
+            ApplyRoundedRegion();
 
             _initialPromptTimer = new Timer() { Interval = _initialPromptMinutes * 60 * 1000 };
             _initialPromptTimer.Tick += OnInitialSavePromptTick;
@@ -221,6 +325,263 @@ namespace Ezhuth
             ApplyTheme(_currentTheme, false);
             UpdateAutoSaveUi();
             UpdateStats();
+        }
+
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int pref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch { }
+            ApplyRoundedRegion();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (WindowState == FormWindowState.Maximized)
+            {
+                Padding = new Padding(0);
+                Region old = Region;
+                Region = null;
+                if (old != null) old.Dispose();
+            }
+            else
+            {
+                Padding = new Padding(S(4), 1, S(4), S(4));
+                ApplyRoundedRegion();
+            }
+            if (_macHeaderPanel != null) _macHeaderPanel.Invalidate();
+            Invalidate();
+        }
+
+        private void ToggleMaximizeWindow()
+        {
+            if (WindowState == FormWindowState.Maximized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+            else
+            {
+                MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+                WindowState = FormWindowState.Maximized;
+            }
+        }
+
+        private static GraphicsPath CreateRoundedRectPath(Rectangle bounds, int radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            int d = radius * 2;
+            if (d <= 0) { path.AddRectangle(bounds); return path; }
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private void ApplyRoundedRegion()
+        {
+            if (Width <= 0 || Height <= 0 || WindowState == FormWindowState.Maximized) return;
+            using (GraphicsPath gp = CreateRoundedRectPath(new Rectangle(0, 0, Width, Height), S(11)))
+            {
+                Region old = Region;
+                Region = new Region(gp);
+                if (old != null) old.Dispose();
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (WindowState == FormWindowState.Maximized) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle borderRect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath gp = CreateRoundedRectPath(borderRect, S(11)))
+            using (Pen borderPen = new Pen(Color.FromArgb(196, 206, 218), 1.2f))
+            {
+                e.Graphics.DrawPath(borderPen, gp);
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+            {
+                base.WndProc(ref m);
+                int lParam = m.LParam.ToInt32();
+                Point pt = PointToClient(new Point((short)(lParam & 0xFFFF), (short)((lParam >> 16) & 0xFFFF)));
+                int grip = S(6);
+                bool left = pt.X <= grip;
+                bool right = pt.X >= ClientSize.Width - grip;
+                bool top = pt.Y <= grip;
+                bool bottom = pt.Y >= ClientSize.Height - grip;
+                if (top && left) { m.Result = (IntPtr)HTTOPLEFT; return; }
+                if (top && right) { m.Result = (IntPtr)HTTOPRIGHT; return; }
+                if (bottom && left) { m.Result = (IntPtr)HTBOTTOMLEFT; return; }
+                if (bottom && right) { m.Result = (IntPtr)HTBOTTOMRIGHT; return; }
+                if (left) { m.Result = (IntPtr)HTLEFT; return; }
+                if (right) { m.Result = (IntPtr)HTRIGHT; return; }
+                if (top) { m.Result = (IntPtr)HTTOP; return; }
+                if (bottom) { m.Result = (IntPtr)HTBOTTOM; return; }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void UpdateMacHeaderHitRects(Rectangle r)
+        {
+            int dotD = S(12);
+            int dotY = (r.Height - dotD) / 2;
+            int gap = S(8);
+            int x0 = S(10);
+            _rcDotClose = new Rectangle(x0, dotY, dotD, dotD);
+            _rcDotMin = new Rectangle(x0 + dotD + gap, dotY, dotD, dotD);
+            _rcDotMax = new Rectangle(x0 + (dotD + gap) * 2, dotY, dotD, dotD);
+
+            int pillW = S(76);
+            int pillH = S(21);
+            _rcThemePill = new Rectangle(r.Right - pillW - S(8), (r.Height - pillH) / 2, pillW, pillH);
+        }
+
+        private void OnMacHeaderPaint(object sender, PaintEventArgs e)
+        {
+            Rectangle r = _macHeaderPanel.ClientRectangle;
+            if (r.Width <= 0 || r.Height <= 0) return;
+            UpdateMacHeaderHitRects(r);
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            bool isDark = string.Equals(_currentTheme, "Dark", StringComparison.OrdinalIgnoreCase);
+            bool isSepia = string.Equals(_currentTheme, "Sepia", StringComparison.OrdinalIgnoreCase);
+
+            Color gradTop = isDark ? Color.FromArgb(36, 42, 54) : (isSepia ? Color.FromArgb(247, 240, 224) : Color.FromArgb(248, 250, 252));
+            Color gradBot = isDark ? Color.FromArgb(28, 33, 43) : (isSepia ? Color.FromArgb(239, 230, 210) : Color.FromArgb(236, 241, 247));
+            Color sepCol = isDark ? Color.FromArgb(52, 60, 74) : Color.FromArgb(212, 220, 230);
+            Color titleCol = isDark ? Color.FromArgb(236, 240, 245) : Color.FromArgb(15, 23, 42);
+
+            using (LinearGradientBrush br = new LinearGradientBrush(r, gradTop, gradBot, LinearGradientMode.Vertical))
+                g.FillRectangle(br, r);
+            using (Pen sep = new Pen(sepCol, 1f))
+                g.DrawLine(sep, 0, r.Height - 1, r.Width, r.Height - 1);
+
+            DrawTrafficDot(g, _rcDotClose, Color.FromArgb(255, 95, 86), Color.FromArgb(224, 68, 62), _hoverDots ? "×" : null, Color.FromArgb(120, 20, 16));
+            DrawTrafficDot(g, _rcDotMin, Color.FromArgb(255, 189, 46), Color.FromArgb(222, 161, 35), _hoverDots ? "–" : null, Color.FromArgb(130, 82, 8));
+            DrawTrafficDot(g, _rcDotMax, Color.FromArgb(39, 201, 63), Color.FromArgb(26, 171, 41), _hoverDots ? "+" : null, Color.FromArgb(12, 92, 24));
+
+            string docLabel = string.IsNullOrEmpty(_currentFilePath) ? "Untitled" : Path.GetFileName(_currentFilePath);
+            string titleText = "Ezhuth Editor (എഴുത്ത്) — " + docLabel + (_isDirty ? " •" : "");
+
+            int leftBound = _rcDotMax.Right + S(12);
+            int rightBound = _rcThemePill.Left - S(12);
+            int availW = Math.Max(S(80), rightBound - leftBound);
+            using (Font tf = new Font("Segoe UI", 8.8f, FontStyle.Bold))
+            {
+                Size textSz = TextRenderer.MeasureText(g, titleText, tf, new Size(availW, r.Height), TextFormatFlags.NoPrefix);
+                int iconSz = _logoImage != null ? S(17) : 0;
+                int totalW = Math.Min(availW, textSz.Width + (iconSz > 0 ? iconSz + S(6) : 0));
+                int startX = leftBound + Math.Max(0, (availW - totalW) / 2);
+                if (_logoImage != null)
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(_logoImage, new Rectangle(startX, (r.Height - iconSz) / 2, iconSz, iconSz));
+                    startX += iconSz + S(6);
+                }
+                Rectangle tr = new Rectangle(startX, 0, Math.Max(S(40), rightBound - startX), r.Height);
+                TextRenderer.DrawText(g, titleText, tf, tr, titleCol,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+
+            // Theme toggle pill on the right
+            Color pillBg = isDark
+                ? (_hoverThemePill ? Color.FromArgb(56, 66, 82) : Color.FromArgb(44, 52, 66))
+                : (_hoverThemePill ? Color.FromArgb(204, 236, 226) : Color.FromArgb(224, 242, 237));
+            Color pillFg = isDark ? Color.FromArgb(226, 232, 240) : Color.FromArgb(10, 92, 76);
+
+            using (GraphicsPath pp = CreateRoundedRectPath(_rcThemePill, _rcThemePill.Height / 2))
+            using (SolidBrush pb = new SolidBrush(pillBg))
+                g.FillPath(pb, pp);
+            using (Font pf = new Font("Segoe UI", 7.5f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, _currentTheme, pf, _rcThemePill, pillFg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        private void DrawTrafficDot(Graphics g, Rectangle rc, Color fill, Color rim, string glyph, Color glyphColor)
+        {
+            using (SolidBrush b = new SolidBrush(fill))
+                g.FillEllipse(b, rc);
+            using (Pen p = new Pen(rim, 0.9f))
+                g.DrawEllipse(p, rc);
+            if (!string.IsNullOrEmpty(glyph))
+            {
+                using (Font gf = new Font("Segoe UI", 7f, FontStyle.Bold))
+                {
+                    TextRenderer.DrawText(g, glyph, gf, new Rectangle(rc.X - 1, rc.Y - 1, rc.Width + 2, rc.Height + 2),
+                        glyphColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+            }
+        }
+
+        private void OnMacHeaderMouseMove(object sender, MouseEventArgs e)
+        {
+            Rectangle cluster = Rectangle.Union(_rcDotClose, _rcDotMax);
+            cluster.Inflate(S(3), S(3));
+            bool overDots = cluster.Contains(e.Location);
+            bool overPill = _rcThemePill.Contains(e.Location);
+            _macHeaderPanel.Cursor = (overDots || overPill) ? Cursors.Hand : Cursors.Default;
+            if (overDots != _hoverDots || overPill != _hoverThemePill)
+            {
+                _hoverDots = overDots;
+                _hoverThemePill = overPill;
+                _macHeaderPanel.Invalidate();
+            }
+        }
+
+        private void OnMacHeaderMouseLeave(object sender, EventArgs e)
+        {
+            if (_hoverDots || _hoverThemePill)
+            {
+                _hoverDots = false;
+                _hoverThemePill = false;
+                _macHeaderPanel.Invalidate();
+            }
+        }
+
+        private void OnMacHeaderMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (_rcDotClose.Contains(e.Location)) { Close(); return; }
+            if (_rcDotMin.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
+            if (_rcDotMax.Contains(e.Location)) { ToggleMaximizeWindow(); return; }
+            if (_rcThemePill.Contains(e.Location))
+            {
+                string next = string.Equals(_currentTheme, "Light", StringComparison.OrdinalIgnoreCase) ? "Sepia"
+                    : (string.Equals(_currentTheme, "Sepia", StringComparison.OrdinalIgnoreCase) ? "Dark" : "Light");
+                ApplyTheme(next, true);
+                return;
+            }
+            if (e.Clicks == 2) { ToggleMaximizeWindow(); return; }
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
         }
 
         private static Image LoadLogoImage(string appDir)
@@ -431,6 +792,7 @@ namespace Ezhuth
                 _editor.BackColor = Color.White;
                 _editor.ForeColor = Color.FromArgb(15, 23, 42);
             }
+            if (_macHeaderPanel != null) _macHeaderPanel.Invalidate();
             if (persist) PersistSettings();
         }
 

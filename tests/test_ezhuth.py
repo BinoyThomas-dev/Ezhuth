@@ -106,7 +106,7 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
 
     assert "DwmSetWindowAttribute" in main_src and "ApplyRoundedRegion" in main_src
     assert "WM_NCHITTEST" in main_src and "HTLEFT" in main_src and "HTRIGHT" in main_src
-    assert "DrawTrafficDot" in main_src
+    assert "DrawTrafficDot" in main_src and "DrawTrafficDot" in ed_src and "OnMacHeaderPaint" in ed_src
     iss_path = os.path.join(ROOT, "installer/EzhuthSetup.iss")
     assert os.path.exists(iss_path), "Inno Setup script missing"
     iss_src = open(iss_path, "r", encoding="utf-8-sig").read()
