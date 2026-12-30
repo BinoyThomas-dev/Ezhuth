@@ -114,6 +114,17 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
     wf_src = open(os.path.join(ROOT, ".github/workflows/release.yml"), "r", encoding="utf-8").read()
     assert "Ezhuth-Setup-Windows.exe" in wf_src and "EzhuthSetup.iss" in wf_src
 
+    assert "class DocxExporter" in feat_src and "class EzhuthUiState" in feat_src
+    assert "SetMiniPillMode" in main_src and "ShowClipboardHistoryDialog" in main_src and "SetToggleShortcutKey" in main_src
+    assert "ExportAsDocx" in ed_src and "ShowTeleprompterMode" in ed_src and "CheckCrashRecovery" in ed_src
+    assert os.path.exists(os.path.join(ROOT, "packaging/winget/BlueMoonFoundation.Ezhuth.yaml"))
+
+    ml_dict = [l.strip() for l in open(os.path.join(ROOT, "dict/ml_words.txt"), "r", encoding="utf-8") if l.strip() and not l.startswith("#")]
+    assert len(ml_dict) >= 70000, f"Expected full mlmorph lexicon (>=70k words), got {len(ml_dict)}"
+    assert os.path.exists(os.path.join(ROOT, "dict/MLMORPH_LICENSE.txt"))
+    assert "Santhosh Thottingal" in main_src and "Swathanthra Malayalam Computing" in main_src
+    assert "Santhosh Thottingal" in ed_src and "Swathanthra Malayalam Computing" in ed_src
+
     print(f"[PASS] Ezhuth v1.4 DPI awareness, RICHEDIT50W anti-lag/anti-blur, direct PNG header icon, & {total_fonts} fonts verified.")
 
 
@@ -159,4 +170,4 @@ if __name__ == "__main__":
     test_script_f1_conjuncts_regression()
     test_converters()
     test_v14_fixes_icon_dpi_richedit50w_and_csharp()
-    print("\nALL EZHUTH v1.6.1 VERIFICATION TESTS PASSED!")
+    print("\nALL EZHUTH v1.7.1 VERIFICATION TESTS PASSED!")

@@ -135,16 +135,44 @@ namespace Ezhuth
 
     public class SpellGrammarChecker
     {
+        public const string MlMorphCredit = "Santhosh Thottingal and the Swathanthra Malayalam Computing (SMC) community";
+        public const string MlMorphUrl = "https://github.com/smc/mlmorph";
+
         private readonly HashSet<string> _mlWords = new HashSet<string>();
+        private readonly Dictionary<char, List<string>> _mlBuckets = new Dictionary<char, List<string>>();
         private readonly HashSet<string> _enWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _customWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private string _customPath = string.Empty;
 
-        private static readonly string[] MlSuffixes = new string[]
+        // Enclitics / postpositions stripped in pass 1
+        private static readonly string[] MlEnclitics = new string[]
         {
-            "കളുടെ", "കളിൽ", "കൾക്ക്", "കളെ", "കൾ", "യുടെ", "യിൽ", "യ്ക്ക്", "യ്ക്ക്",
-            "ത്തിന്റെ", "ത്തിൽ", "ത്തിന്", "ത്തെ", "ത്തോട്", "ആണ്", "ആയി", "എന്ന്",
-            "ഉള്ള", "ഇല്ല", "ഉം", "ഇൽ", "ഓട്", "ക്ക്", "ന്റെ", "ൽ", "ൻ", "ർ"
+            "ായിരുന്നു", "ില്ലാതെ", "ില്ലാത്ത", "ആയിരുന്നു", "എന്നാണ്", "എന്നത്",
+            "ആണ്", "ആയി", "എന്ന്", "എന്ന", "ഉള്ള", "ഇല്ല", "യാണ്", "യായി",
+            "ാണ്", "ായി", "െന്ന്", "െന്ന", "ുള്ള", "ില്ല", "യും", "വും", "ും", "ോ", "േ"
+        };
+
+        // Case/plural suffixes that restore anusvara (-ം) on the root (e.g., കേരളത്തിന്റെ -> കേരളം)
+        private static readonly string[] MlAmRestoreSuffixes = new string[]
+        {
+            "ത്തിലേക്ക്", "ത്തിന്റെ", "ത്തിലൂടെ", "ത്തിൽ", "ത്തിലെ", "ത്തിന്", "ത്തോട്", "ത്താൽ", "ത്തെ",
+            "ങ്ങളിലേക്ക്", "ങ്ങളുടെ", "ങ്ങളിലൂടെ", "ങ്ങളിൽ", "ങ്ങളിലെ", "ങ്ങൾക്ക്", "ങ്ങളോട്", "ങ്ങളാൽ", "ങ്ങളെ", "ങ്ങൾ"
+        };
+
+        // Geminated -ട്ട്- case endings that restore -ട് (e.g., വീട്ടിൽ -> വീട്)
+        private static readonly string[] MlDuRestoreSuffixes = new string[]
+        {
+            "ട്ടിലേക്ക്", "ട്ടിന്റെ", "ട്ടിലൂടെ", "ട്ടിൽ", "ട്ടിലെ", "ട്ടിന്", "ട്ടോട്", "ട്ടാൽ", "ട്ടെ"
+        };
+
+        // General Malayalam noun/verb inflection suffixes
+        private static readonly string[] MlGeneralSuffixes = new string[]
+        {
+            "കളിലേക്ക്", "കളുടെ", "കളിലൂടെ", "കളിൽ", "കളിലെ", "കൾക്ക്", "കളോട്", "കളാൽ", "കളെ", "കൾ",
+            "യിലേക്ക്", "യുടെ", "യിലൂടെ", "യിൽ", "യിലെ", "യ്ക്ക്", "യോട്", "യാൽ", "യെ",
+            "ലേക്ക്", "ലൂടെ", "ന്റെ", "നോട്", "നാൽ", "നെ", "ന്", "ക്ക്", "ൽ", "ലെ",
+            "ുന്നുണ്ട്", "ിട്ടുണ്ട്", "ുന്നു", "ുന്ന", "ിച്ചു", "ിച്ച", "ിയ", "ുക", "ുവാൻ", "ാൻ", "ാം", "ണം", "രുത്",
+            "ൻ", "ർ", "ൾ"
         };
 
         public int MalayalamWordCount { get { return _mlWords.Count; } }
@@ -153,6 +181,7 @@ namespace Ezhuth
         public void LoadDictionaries(string dictDir)
         {
             _mlWords.Clear();
+            _mlBuckets.Clear();
             _enWords.Clear();
             _customWords.Clear();
             _customPath = Path.Combine(dictDir, "custom_words.txt");
@@ -160,6 +189,19 @@ namespace Ezhuth
             LoadWordList(Path.Combine(dictDir, "ml_words.txt"), _mlWords);
             LoadWordList(Path.Combine(dictDir, "en_words.txt"), _enWords);
             LoadWordList(_customPath, _customWords);
+
+            foreach (string w in _mlWords)
+            {
+                if (w.Length == 0) continue;
+                char key = w[0];
+                List<string> bucket;
+                if (!_mlBuckets.TryGetValue(key, out bucket))
+                {
+                    bucket = new List<string>();
+                    _mlBuckets[key] = bucket;
+                }
+                bucket.Add(w);
+            }
         }
 
         private static void LoadWordList(string path, HashSet<string> target)
@@ -203,17 +245,82 @@ namespace Ezhuth
             return true;
         }
 
-        private bool IsKnownMalayalam(string word)
+        private bool ContainsMlRoot(string stem)
         {
-            if (_mlWords.Contains(word) || _customWords.Contains(word)) return true;
-            foreach (string suf in MlSuffixes)
+            if (string.IsNullOrEmpty(stem)) return false;
+            return _mlWords.Contains(stem) || _customWords.Contains(stem);
+        }
+
+        private bool CheckMlInflected(string w)
+        {
+            if (ContainsMlRoot(w)) return true;
+
+            // 1. -ം sandhi restoration (e.g., കേരളത്തിന്റെ -> കേരളം, പുസ്തകങ്ങൾ -> പുസ്തകം)
+            for (int i = 0; i < MlAmRestoreSuffixes.Length; i++)
             {
-                if (word.Length > suf.Length + 1 && word.EndsWith(suf, StringComparison.Ordinal))
+                string suf = MlAmRestoreSuffixes[i];
+                if (w.Length > suf.Length + 1 && w.EndsWith(suf, StringComparison.Ordinal))
                 {
-                    string stem = word.Substring(0, word.Length - suf.Length);
-                    if (_mlWords.Contains(stem) || _customWords.Contains(stem)) return true;
+                    string stem = w.Substring(0, w.Length - suf.Length);
+                    if (ContainsMlRoot(stem + "ം") || ContainsMlRoot(stem)) return true;
                 }
             }
+
+            // 2. -ട് geminate sandhi restoration (e.g., വീട്ടിൽ -> വീട്, നാട്ടിലെ -> നാട്)
+            for (int i = 0; i < MlDuRestoreSuffixes.Length; i++)
+            {
+                string suf = MlDuRestoreSuffixes[i];
+                if (w.Length > suf.Length + 1 && w.EndsWith(suf, StringComparison.Ordinal))
+                {
+                    string stem = w.Substring(0, w.Length - suf.Length);
+                    if (ContainsMlRoot(stem + "ട്") || ContainsMlRoot(stem + "ടു")) return true;
+                }
+            }
+
+            // 3. General noun/verb suffix stripping + stem restoration
+            for (int i = 0; i < MlGeneralSuffixes.Length; i++)
+            {
+                string suf = MlGeneralSuffixes[i];
+                if (w.Length > suf.Length + 1 && w.EndsWith(suf, StringComparison.Ordinal))
+                {
+                    string stem = w.Substring(0, w.Length - suf.Length);
+                    if (ContainsMlRoot(stem) || ContainsMlRoot(stem + "്") || ContainsMlRoot(stem + "ു")
+                        || ContainsMlRoot(stem + "ുക") || ContainsMlRoot(stem + "്ക") || ContainsMlRoot(stem + "ം"))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsKnownMalayalam(string word)
+        {
+            if (CheckMlInflected(word)) return true;
+
+            // Strip outer enclitic (-ഉം, -ആണ്, -ഉള്ള, -എന്ന്, etc.) and re-check morphology
+            for (int i = 0; i < MlEnclitics.Length; i++)
+            {
+                string enc = MlEnclitics[i];
+                if (word.Length > enc.Length + 2 && word.EndsWith(enc, StringComparison.Ordinal))
+                {
+                    string baseW = word.Substring(0, word.Length - enc.Length);
+                    if (CheckMlInflected(baseW) || CheckMlInflected(baseW + "്") || CheckMlInflected(baseW + "ം") || CheckMlInflected(baseW + "ു"))
+                        return true;
+                }
+            }
+
+            // Compound-word check (two valid roots joined, e.g., മലയാളഭാഷ)
+            if (word.Length >= 6)
+            {
+                for (int split = 3; split <= word.Length - 3; split++)
+                {
+                    string left = word.Substring(0, split);
+                    string right = word.Substring(split);
+                    if ((ContainsMlRoot(left) || ContainsMlRoot(left + "ം") || ContainsMlRoot(left + "്")) && CheckMlInflected(right))
+                        return true;
+                }
+            }
+
             return false;
         }
 
@@ -240,10 +347,23 @@ namespace Ezhuth
 
         private string SuggestClosest(string word, HashSet<string> dict, bool ignoreCase)
         {
+            if (string.IsNullOrEmpty(word)) return "";
             string best = "";
             int bestDist = 3;
             string probe = ignoreCase ? word.ToLowerInvariant() : word;
-            foreach (string cand in dict)
+
+            // Fast first-char bucket lookup for the 75k+ Malayalam lexicon
+            IEnumerable<string> candidates = dict;
+            if (!ignoreCase && ReferenceEquals(dict, _mlWords))
+            {
+                List<string> bucket;
+                if (_mlBuckets.TryGetValue(probe[0], out bucket))
+                    candidates = bucket;
+                else
+                    return "";
+            }
+
+            foreach (string cand in candidates)
             {
                 if (Math.Abs(cand.Length - probe.Length) > 2) continue;
                 int dist = Levenshtein(probe, ignoreCase ? cand.ToLowerInvariant() : cand);
@@ -1002,6 +1122,197 @@ namespace Ezhuth
             }
             Process.Start(psi);
             Application.Exit();
+        }
+    }
+    /// <summary>
+    /// Persistent per-user UI state (%LOCALAPPDATA%\Ezhuth\ui_state.ini) for floating bar
+    /// position, width, Mini-Pill mode, and toggle shortcut key.
+    /// </summary>
+    public static class EzhuthUiState
+    {
+        private static string GetPath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ezhuth");
+            try { if (!Directory.Exists(dir)) Directory.CreateDirectory(dir); } catch { }
+            return Path.Combine(dir, "ui_state.ini");
+        }
+
+        public static Dictionary<string, string> Load()
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string p = GetPath();
+                if (!File.Exists(p)) return map;
+                foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0) map[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        public static void Save(Dictionary<string, string> map)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (KeyValuePair<string, string> kv in map)
+                    sb.AppendLine(kv.Key + "=" + kv.Value);
+                File.WriteAllText(GetPath(), sb.ToString(), Encoding.UTF8);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
+    /// Zero-dependency OpenXML (.docx) exporter using standard ZIP STORE + IEEE CRC-32.
+    /// 100% .NET Framework 4.0 / C# 5.0 compatible — preserves Malayalam Unicode UTF-8 cleanly.
+    /// </summary>
+    public static class DocxExporter
+    {
+        private static readonly uint[] CrcTable = BuildCrcTable();
+
+        private static uint[] BuildCrcTable()
+        {
+            uint[] table = new uint[256];
+            for (uint i = 0; i < 256; i++)
+            {
+                uint c = i;
+                for (int k = 0; k < 8; k++)
+                    c = ((c & 1) != 0) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+                table[i] = c;
+            }
+            return table;
+        }
+
+        private static uint ComputeCrc32(byte[] data)
+        {
+            uint c = 0xFFFFFFFFu;
+            for (int i = 0; i < data.Length; i++)
+                c = CrcTable[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+            return c ^ 0xFFFFFFFFu;
+        }
+
+        private static string XmlEscape(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&apos;");
+        }
+
+        public static void WriteDocx(string filePath, string plainText, string fontFamily, float fontSizePt)
+        {
+            string safeFont = string.IsNullOrEmpty(fontFamily) ? "Manjari" : fontFamily;
+            int halfPts = Math.Max(16, (int)Math.Round(fontSizePt * 2.0f));
+
+            string contentTypes = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                + "</Types>";
+
+            string rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
+                + "</Relationships>";
+
+            StringBuilder body = new StringBuilder();
+            body.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+            body.Append("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+
+            string norm = (plainText ?? "").Replace("\r\n", "\n").Replace("\r", "\n");
+            string[] lines = norm.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                body.Append("<w:p><w:r><w:rPr>");
+                body.Append("<w:rFonts w:ascii=\"").Append(XmlEscape(safeFont))
+                    .Append("\" w:hAnsi=\"").Append(XmlEscape(safeFont))
+                    .Append("\" w:cs=\"").Append(XmlEscape(safeFont)).Append("\"/>");
+                body.Append("<w:sz w:val=\"").Append(halfPts).Append("\"/>");
+                body.Append("<w:szCs w:val=\"").Append(halfPts).Append("\"/>");
+                body.Append("</w:rPr><w:t xml:space=\"preserve\">")
+                    .Append(XmlEscape(lines[i]))
+                    .Append("</w:t></w:r></w:p>");
+            }
+            body.Append("<w:sectPr/></w:body></w:document>");
+
+            List<KeyValuePair<string, byte[]>> entries = new List<KeyValuePair<string, byte[]>>();
+            entries.Add(new KeyValuePair<string, byte[]>("[Content_Types].xml", Encoding.UTF8.GetBytes(contentTypes)));
+            entries.Add(new KeyValuePair<string, byte[]>("_rels/.rels", Encoding.UTF8.GetBytes(rels)));
+            entries.Add(new KeyValuePair<string, byte[]>("word/document.xml", Encoding.UTF8.GetBytes(body.ToString())));
+
+            using (FileStream fs = new FileStream(filePath, FileMode.Create, FileAccess.Write))
+            using (BinaryWriter bw = new BinaryWriter(fs))
+            {
+                List<byte[]> centralDir = new List<byte[]>();
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    byte[] nameBytes = Encoding.UTF8.GetBytes(entries[i].Key);
+                    byte[] data = entries[i].Value;
+                    uint crc = ComputeCrc32(data);
+                    uint offset = (uint)fs.Position;
+
+                    // Local file header
+                    bw.Write(0x04034B50u);
+                    bw.Write((ushort)20);
+                    bw.Write((ushort)0x0800); // UTF-8 filename flag
+                    bw.Write((ushort)0);      // STORE
+                    bw.Write((ushort)0);
+                    bw.Write((ushort)0);
+                    bw.Write(crc);
+                    bw.Write((uint)data.Length);
+                    bw.Write((uint)data.Length);
+                    bw.Write((ushort)nameBytes.Length);
+                    bw.Write((ushort)0);
+                    bw.Write(nameBytes);
+                    bw.Write(data);
+
+                    using (MemoryStream cms = new MemoryStream())
+                    using (BinaryWriter cbw = new BinaryWriter(cms))
+                    {
+                        cbw.Write(0x02014B50u);
+                        cbw.Write((ushort)20);
+                        cbw.Write((ushort)20);
+                        cbw.Write((ushort)0x0800);
+                        cbw.Write((ushort)0);
+                        cbw.Write((ushort)0);
+                        cbw.Write((ushort)0);
+                        cbw.Write(crc);
+                        cbw.Write((uint)data.Length);
+                        cbw.Write((uint)data.Length);
+                        cbw.Write((ushort)nameBytes.Length);
+                        cbw.Write((ushort)0);
+                        cbw.Write((ushort)0);
+                        cbw.Write((ushort)0);
+                        cbw.Write((ushort)0);
+                        cbw.Write(0u);
+                        cbw.Write(offset);
+                        cbw.Write(nameBytes);
+                        centralDir.Add(cms.ToArray());
+                    }
+                }
+
+                uint cdStart = (uint)fs.Position;
+                uint cdSize = 0;
+                for (int i = 0; i < centralDir.Count; i++)
+                {
+                    bw.Write(centralDir[i]);
+                    cdSize += (uint)centralDir[i].Length;
+                }
+
+                // End of central directory record
+                bw.Write(0x06054B50u);
+                bw.Write((ushort)0);
+                bw.Write((ushort)0);
+                bw.Write((ushort)entries.Count);
+                bw.Write((ushort)entries.Count);
+                bw.Write(cdSize);
+                bw.Write(cdStart);
+                bw.Write((ushort)0);
+            }
         }
     }
 }

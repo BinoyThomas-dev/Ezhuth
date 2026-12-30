@@ -1,6 +1,6 @@
 ﻿#define MyAppName "Ezhuth (എഴുത്ത്)"
 #define MyAppShortName "Ezhuth"
-#define MyAppVersion "1.6.1"
+#define MyAppVersion "1.7.1"
 #define MyAppPublisher "Blue Moon foundation"
 #define MyAppURL "https://github.com/BinoyThomas-dev/Ezhuth"
 #define MyAppExeName "Ezhuth.exe"

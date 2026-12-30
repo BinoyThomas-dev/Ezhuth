@@ -1,0 +1,10 @@
+PackageIdentifier: BlueMoonFoundation.Ezhuth
+PackageVersion: 1.7.1
+InstallerType: inno
+Scope: user
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/BinoyThomas-dev/Ezhuth/releases/download/v1.7.1/Ezhuth-Setup-Windows.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+ManifestType: installer
+ManifestVersion: 1.6.0

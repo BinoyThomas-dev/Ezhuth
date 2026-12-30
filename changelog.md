@@ -2,6 +2,26 @@
 
 All notable changes to **എഴുത്ത് (Ezhuth)** are documented in this file.
 
+## [1.7.1] - 2026-12-30
+
+### Added
+
+* **Complete Offline Malayalam Spell Checker (`mlmorph` Lexicon):** Expanded `dict/ml_words.txt` from 267 words to **75,017 Malayalam root words** sourced from the MIT-licensed **[mlmorph](https://github.com/smc/mlmorph)** lexicon (`dict/MLMORPH_LICENSE.txt` included).
+* **Malayalam Morphological & Sandhi Analyzer + Fast Suggestions:** Upgraded `SpellGrammarChecker` with `-ം` / `-ട്` sandhi restoration, multi-pass enclitic/case/verb inflection stripping, compound-word recognition, and first-character bucketed Levenshtein suggestions for instant offline spell checking.
+* **Credits in About Dialogs:** Added explicit spell-checker credit to **Santhosh Thottingal and the Swathanthra Malayalam Computing (SMC) community** with a clickable link to `https://github.com/smc/mlmorph` in both `Ezhuth.exe` and `EzhuthEditor.exe`.
+
+## [1.7.0] - 2026-12-30
+
+### Added
+
+* **Remember Position, Width & Compact Mini-Pill Mode (`Ezhuth.exe`):** Persists the floating bar's last screen position, resized width, toggle key, and Mini-Pill state in `%LOCALAPPDATA%\Ezhuth\ui_state.ini`. Double-click the floating bar header (or use **File → Compact Mini-Pill Mode**) to collapse to a sleek `~178 × 32 px` pill and expand back anytime.
+* **Interactive Toggle Shortcut Switcher:** Switch between `F2`, `Scroll Lock`, `Caps Lock`, and `F8` directly from **Tools → Toggle Shortcut Key** without editing config files.
+* **Smart Malayalam Clipboard History:** Tracks the last 15 copied items (**Convert → Smart Malayalam Clipboard History...** and tray menu) with one-click **Copy Clean Unicode**, **Copy Legacy ASCII (ML-TT)**, or **Copy Original**.
+* **Native Word (`.docx`) Export (`EzhuthEditor.exe`):** Export clean Malayalam & English Unicode Word documents (**File → Export as Word (.docx)...**) with zero external dependencies.
+* **Auto-Scrolling Teleprompter Mode (`F11`):** Full-screen dark reading view (**View → Teleprompter Mode...**) with `Space` Play/Pause, adjustable scrolling speed (`↑`/`↓`), font size (`A-`/`A+`), and a reading focus guide.
+* **Automatic Crash Recovery:** Snapshots unsaved drafts to `%LOCALAPPDATA%\Ezhuth\recovery.rtf` and offers one-click recovery on next launch after an unexpected close.
+* **Winget Packaging Manifests:** Added `packaging/winget/` templates for submitting `BlueMoonFoundation.Ezhuth` to `winget-pkgs`.
+
 ## [1.6.1] - 2026-12-18
 
 ### Added

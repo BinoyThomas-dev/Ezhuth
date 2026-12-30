@@ -1,6 +1,6 @@
-// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.6.1 - High-DPI Modern Malayalam & English Unicode Editor
+// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.7.1 - High-DPI Modern Malayalam & English Unicode Editor
 // Developed by Binoy Thomas | MIT License
-// New in v1.6.1:
+// New in v1.7.1:
 // - Offline Malayalam & English Spell + Grammar + Orthography Checker (F7)
 // - Optional AI Proofread & Grammar Assist (Local Ollama or Gemini API — 100% opt-in)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -210,7 +210,7 @@ namespace Ezhuth
             if (int.TryParse(ConfigurationManager.AppSettings["AutoSaveIntervalMinutes"], out parsedInt) && parsedInt >= 1 && parsedInt <= 60)
                 _autoSaveIntervalMinutes = parsedInt;
 
-            Text = "Ezhuth Editor (എഴുത്ത്) v1.6.1 — Open Source Malayalam & English Editor";
+            Text = "Ezhuth Editor (എഴുത്ത്) v1.7.1 — Open Source Malayalam & English Editor";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             DoubleBuffered = true;
@@ -322,6 +322,7 @@ namespace Ezhuth
             if (_autoSaveEnabled) _autoSaveTimer.Start();
 
             FormClosing += OnEditorFormClosing;
+            Shown += delegate { CheckCrashRecovery(); };
             ApplyTheme(_currentTheme, false);
             UpdateAutoSaveUi();
             UpdateStats();
@@ -628,6 +629,7 @@ namespace Ezhuth
             mFile.DropDownItems.Add(MakeItem("&Save", Keys.Control | Keys.S, delegate { SaveDoc(false); }));
             mFile.DropDownItems.Add("Save &As...", null, delegate { SaveDoc(true); });
             mFile.DropDownItems.Add(new ToolStripSeparator());
+            mFile.DropDownItems.Add("Export as &Word (.docx)...", null, delegate { ExportAsDocx(); });
             mFile.DropDownItems.Add("Export as &HTML...", null, delegate { ExportAsHtml(); });
             mFile.DropDownItems.Add(MakeItem("&Print / Save as PDF...", Keys.Control | Keys.P, delegate { PrintDocumentDialog(); }));
             mFile.DropDownItems.Add(new ToolStripSeparator());
@@ -653,6 +655,8 @@ namespace Ezhuth
                 mTheme.DropDownItems.Add(ti);
             }
             mView.DropDownItems.Add(mTheme);
+            mView.DropDownItems.Add(new ToolStripSeparator());
+            mView.DropDownItems.Add(MakeItem("&Teleprompter Mode...", Keys.F11, delegate { ShowTeleprompterMode(); }));
 
             ToolStripMenuItem mFormat = new ToolStripMenuItem("F&ormat");
             ToolStripMenuItem mAlign = new ToolStripMenuItem("&Alignment");
@@ -1155,7 +1159,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.6.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.7.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Unicode Editor", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -1174,13 +1178,19 @@ namespace Ezhuth
                         "Features: Offline Spell/Grammar (F7), Optional AI Assist, Clean Copy,\n" +
                         "Reading Time, Dark/Sepia Themes, HTML/PDF Export, Auto-Save.\n" +
                         "Bundled Fonts: Manjari, Gayathri, Meera, Rachana, Noto, Inter, DejaVu.\n\n" +
+                        "Malayalam Spell Checker (mlmorph, MIT): Credit — Santhosh Thottingal\n" +
+                        "and the Swathanthra Malayalam Computing (SMC) community (" + _checker.MalayalamWordCount.ToString("N0") + " roots)\n\n" +
                         "Publisher: Blue Moon foundation\nDeveloped by: Binoy Thomas (ബിനോയ് തോമസ്)"
                 };
                 root.Controls.Add(lblBody);
 
-                LinkLabel lnk = new LinkLabel() { Text = "LinkedIn: " + DeveloperLinkedInUrl, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, S(14)) };
+                LinkLabel lnk = new LinkLabel() { Text = "LinkedIn: " + DeveloperLinkedInUrl, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, S(4)) };
                 lnk.LinkClicked += delegate { try { Process.Start(DeveloperLinkedInUrl); } catch { } };
                 root.Controls.Add(lnk);
+
+                LinkLabel lnkSmc = new LinkLabel() { Text = "Spell Checker (mlmorph / SMC): " + SpellGrammarChecker.MlMorphUrl, Font = new Font("Segoe UI", 9f), AutoSize = true, Margin = new Padding(0, 0, 0, S(12)) };
+                lnkSmc.LinkClicked += delegate { try { Process.Start(SpellGrammarChecker.MlMorphUrl); } catch { } };
+                root.Controls.Add(lnkSmc);
 
                 Panel btnRow = new Panel() { Width = contentW, Height = S(34) };
                 Button btnClose = new Button() { Text = "Close", Font = new Font("Segoe UI", 9f), DialogResult = DialogResult.OK, Size = new Size(S(88), S(30)), Location = new Point(contentW - S(88), 0) };
@@ -1189,7 +1199,7 @@ namespace Ezhuth
 
                 dlg.Controls.Add(root);
                 dlg.AcceptButton = btnClose;
-                dlg.ClientSize = new Size(S(560), S(360));
+                dlg.ClientSize = new Size(S(560), S(425));
                 dlg.ShowDialog(this);
             }
         }
@@ -1206,13 +1216,69 @@ namespace Ezhuth
             if (ans == DialogResult.Yes) SaveDoc(true);
         }
 
+        private static string GetRecoveryPath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ezhuth");
+            try { if (!Directory.Exists(dir)) Directory.CreateDirectory(dir); } catch { }
+            return Path.Combine(dir, "recovery.rtf");
+        }
+
+        private void SaveRecoverySnapshot()
+        {
+            try
+            {
+                if (_editor.TextLength > 0 && _isDirty)
+                    _editor.SaveFile(GetRecoveryPath(), RichTextBoxStreamType.RichText);
+                else
+                    ClearRecoverySnapshot();
+            }
+            catch { }
+        }
+
+        private static void ClearRecoverySnapshot()
+        {
+            try
+            {
+                string p = GetRecoveryPath();
+                if (File.Exists(p)) File.Delete(p);
+            }
+            catch { }
+        }
+
+        private void CheckCrashRecovery()
+        {
+            try
+            {
+                string p = GetRecoveryPath();
+                if (!File.Exists(p)) return;
+                FileInfo fi = new FileInfo(p);
+                if (fi.Length < 10) { ClearRecoverySnapshot(); return; }
+                DialogResult r = MessageBox.Show(this,
+                    "An unsaved draft from your previous session (" + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + ") was found.
+
+Would you like to restore it?",
+                    "Recover Unsaved Draft — Ezhuth Editor", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (r == DialogResult.Yes)
+                {
+                    _editor.LoadFile(p, RichTextBoxStreamType.RichText);
+                    _isDirty = true;
+                    _statusFile.Text = "Recovered unsaved draft";
+                    UpdateStats();
+                }
+                ClearRecoverySnapshot();
+            }
+            catch { }
+        }
+
         private void OnAutoSaveTick(object sender, EventArgs e)
         {
+            SaveRecoverySnapshot();
             if (!_autoSaveEnabled || string.IsNullOrEmpty(_currentFilePath) || !_isDirty) return;
             try
             {
                 WriteCurrentFile();
                 _isDirty = false;
+                ClearRecoverySnapshot();
                 _statusFile.Text = string.Format("Auto-saved {0} at {1}", Path.GetFileName(_currentFilePath), DateTime.Now.ToString("HH:mm:ss"));
             }
             catch { }
@@ -1299,6 +1365,180 @@ namespace Ezhuth
                 DialogResult res = MessageBox.Show("You have unsaved changes. Save before closing?", "Ezhuth Editor", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (res == DialogResult.Cancel) { e.Cancel = true; return; }
                 if (res == DialogResult.Yes) SaveDoc(false);
+            }
+            ClearRecoverySnapshot();
+        }
+
+        private void ExportAsDocx()
+        {
+            using (SaveFileDialog sfd = new SaveFileDialog())
+            {
+                sfd.Filter = "Word Document (*.docx)|*.docx";
+                sfd.FileName = string.IsNullOrEmpty(_currentFilePath) ? "Ezhuth_Document.docx" : (Path.GetFileNameWithoutExtension(_currentFilePath) + ".docx");
+                if (sfd.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    string fam = _editor.Font != null ? _editor.Font.FontFamily.Name : "Manjari";
+                    float sz = _editor.Font != null ? _editor.Font.Size : 14f;
+                    DocxExporter.WriteDocx(sfd.FileName, _editor.Text, fam, sz);
+                    _statusFile.Text = "Exported Word (.docx): " + Path.GetFileName(sfd.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Word (.docx) export failed:
+" + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void ShowTeleprompterMode()
+        {
+            string scriptText = _editor.Text;
+            if (string.IsNullOrWhiteSpace(scriptText))
+            {
+                MessageBox.Show(this, "Write or paste a script in the editor before opening Teleprompter Mode.", "Teleprompter Mode", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (Form tp = new Form())
+            {
+                tp.Text = "Teleprompter Mode — Ezhuth Editor";
+                tp.FormBorderStyle = FormBorderStyle.None;
+                tp.WindowState = FormWindowState.Maximized;
+                tp.BackColor = Color.FromArgb(12, 15, 22);
+                tp.KeyPreview = true;
+                if (Icon != null) tp.Icon = Icon;
+
+                Panel ctrlBar = new Panel() { Dock = DockStyle.Top, Height = S(46), BackColor = Color.FromArgb(22, 27, 38) };
+
+                bool playing = false;
+                int scrollSpeed = 2; // pixels per 35ms tick
+                float fontSize = 38f;
+                string fontFam = _editor.Font != null ? _editor.Font.FontFamily.Name : "Manjari";
+
+                Button btnPlay = new Button()
+                {
+                    Text = "▶ Play (Space)",
+                    Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(14, 138, 107),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Location = new Point(S(16), S(8)),
+                    Size = new Size(S(126), S(30))
+                };
+                btnPlay.FlatAppearance.BorderSize = 0;
+
+                Label lblSpd = new Label()
+                {
+                    Text = "Speed: 2  (↑/↓)",
+                    Font = new Font("Segoe UI", 9f),
+                    ForeColor = Color.FromArgb(203, 213, 225),
+                    Location = new Point(S(158), S(14)),
+                    AutoSize = true
+                };
+
+                Button btnSlow = new Button() { Text = "–", ForeColor = Color.White, BackColor = Color.FromArgb(44, 52, 66), FlatStyle = FlatStyle.Flat, Location = new Point(S(268), S(9)), Size = new Size(S(30), S(28)) };
+                Button btnFast = new Button() { Text = "+", ForeColor = Color.White, BackColor = Color.FromArgb(44, 52, 66), FlatStyle = FlatStyle.Flat, Location = new Point(S(304), S(9)), Size = new Size(S(30), S(28)) };
+
+                Label lblFont = new Label()
+                {
+                    Text = "Font: 38pt",
+                    Font = new Font("Segoe UI", 9f),
+                    ForeColor = Color.FromArgb(203, 213, 225),
+                    Location = new Point(S(354), S(14)),
+                    AutoSize = true
+                };
+                Button btnSm = new Button() { Text = "A-", ForeColor = Color.White, BackColor = Color.FromArgb(44, 52, 66), FlatStyle = FlatStyle.Flat, Location = new Point(S(430), S(9)), Size = new Size(S(34), S(28)) };
+                Button btnLg = new Button() { Text = "A+", ForeColor = Color.White, BackColor = Color.FromArgb(44, 52, 66), FlatStyle = FlatStyle.Flat, Location = new Point(S(470), S(9)), Size = new Size(S(34), S(28)) };
+
+                Button btnExit = new Button()
+                {
+                    Text = "Exit (Esc)",
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(185, 28, 28),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                    Size = new Size(S(96), S(30))
+                };
+                btnExit.FlatAppearance.BorderSize = 0;
+                btnExit.Click += delegate { tp.Close(); };
+
+                ctrlBar.Controls.Add(btnPlay);
+                ctrlBar.Controls.Add(lblSpd);
+                ctrlBar.Controls.Add(btnSlow);
+                ctrlBar.Controls.Add(btnFast);
+                ctrlBar.Controls.Add(lblFont);
+                ctrlBar.Controls.Add(btnSm);
+                ctrlBar.Controls.Add(btnLg);
+                ctrlBar.Controls.Add(btnExit);
+
+                Panel stage = new Panel() { Dock = DockStyle.Fill, BackColor = Color.FromArgb(12, 15, 22), AutoScroll = false };
+                typeof(Panel).InvokeMember("DoubleBuffered",
+                    System.Reflection.BindingFlags.SetProperty | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                    null, stage, new object[] { true });
+
+                float scrollY = 120f;
+                stage.Paint += delegate(object s, PaintEventArgs pe)
+                {
+                    pe.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    // Subtle reading focus band near upper third
+                    int bandY = stage.Height / 3;
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, 14, 138, 107)))
+                        pe.Graphics.FillRectangle(hb, 0, bandY - S(6), stage.Width, S(86));
+                    using (Pen guide = new Pen(Color.FromArgb(90, 14, 138, 107), 1.5f))
+                        pe.Graphics.DrawLine(guide, S(36), bandY - S(6), stage.Width - S(36), bandY - S(6));
+
+                    int padX = Math.Max(S(60), stage.Width / 8);
+                    Rectangle textRect = new Rectangle(padX, (int)scrollY, stage.Width - padX * 2, 100000);
+                    using (Font tf = CreateSafeFont(fontFam, fontSize))
+                    {
+                        TextRenderer.DrawText(pe.Graphics, scriptText, tf, textRect, Color.FromArgb(241, 245, 249),
+                            TextFormatFlags.WordBreak | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    }
+                };
+
+                Timer scrollTimer = new Timer() { Interval = 33 };
+                scrollTimer.Tick += delegate
+                {
+                    if (!playing) return;
+                    scrollY -= scrollSpeed;
+                    stage.Invalidate();
+                };
+                scrollTimer.Start();
+
+                Action togglePlay = delegate
+                {
+                    playing = !playing;
+                    btnPlay.Text = playing ? "⏸ Pause (Space)" : "▶ Play (Space)";
+                    btnPlay.BackColor = playing ? Color.FromArgb(202, 138, 4) : Color.FromArgb(14, 138, 107);
+                };
+                btnPlay.Click += delegate { togglePlay(); };
+                btnSlow.Click += delegate { scrollSpeed = Math.Max(1, scrollSpeed - 1); lblSpd.Text = "Speed: " + scrollSpeed + "  (↑/↓)"; };
+                btnFast.Click += delegate { scrollSpeed = Math.Min(12, scrollSpeed + 1); lblSpd.Text = "Speed: " + scrollSpeed + "  (↑/↓)"; };
+                btnSm.Click += delegate { fontSize = Math.Max(22f, fontSize - 4f); lblFont.Text = "Font: " + (int)fontSize + "pt"; stage.Invalidate(); };
+                btnLg.Click += delegate { fontSize = Math.Min(72f, fontSize + 4f); lblFont.Text = "Font: " + (int)fontSize + "pt"; stage.Invalidate(); };
+
+                stage.MouseWheel += delegate(object s, MouseEventArgs me)
+                {
+                    scrollY += me.Delta > 0 ? 48f : -48f;
+                    stage.Invalidate();
+                };
+
+                tp.KeyDown += delegate(object s, KeyEventArgs ke)
+                {
+                    if (ke.KeyCode == Keys.Escape) { tp.Close(); ke.Handled = true; }
+                    else if (ke.KeyCode == Keys.Space) { togglePlay(); ke.Handled = true; }
+                    else if (ke.KeyCode == Keys.Up) { scrollSpeed = Math.Min(12, scrollSpeed + 1); lblSpd.Text = "Speed: " + scrollSpeed + "  (↑/↓)"; ke.Handled = true; }
+                    else if (ke.KeyCode == Keys.Down) { scrollSpeed = Math.Max(1, scrollSpeed - 1); lblSpd.Text = "Speed: " + scrollSpeed + "  (↑/↓)"; ke.Handled = true; }
+                    else if (ke.KeyCode == Keys.Home) { scrollY = 120f; stage.Invalidate(); ke.Handled = true; }
+                };
+
+                tp.Shown += delegate { btnExit.Location = new Point(ctrlBar.ClientSize.Width - btnExit.Width - S(16), S(8)); };
+                tp.FormClosing += delegate { scrollTimer.Stop(); scrollTimer.Dispose(); };
+                tp.Controls.Add(stage);
+                tp.Controls.Add(ctrlBar);
+                tp.ShowDialog(this);
             }
         }
 

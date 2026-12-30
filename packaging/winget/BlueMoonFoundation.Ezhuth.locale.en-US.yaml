@@ -1,0 +1,19 @@
+PackageIdentifier: BlueMoonFoundation.Ezhuth
+PackageVersion: 1.7.1
+PackageLocale: en-US
+Publisher: Blue Moon foundation
+PublisherUrl: https://github.com/BinoyThomas-dev/Ezhuth
+Author: Binoy Thomas
+PackageName: Ezhuth
+PackageUrl: https://github.com/BinoyThomas-dev/Ezhuth
+License: MIT
+LicenseUrl: https://github.com/BinoyThomas-dev/Ezhuth/blob/main/LICENSE
+ShortDescription: Open-source Malayalam and English typing utility and Unicode editor for Windows.
+Tags:
+  - malayalam
+  - unicode
+  - keyboard
+  - editor
+  - typing
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
