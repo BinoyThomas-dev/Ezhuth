@@ -1254,9 +1254,7 @@ namespace Ezhuth
                 FileInfo fi = new FileInfo(p);
                 if (fi.Length < 10) { ClearRecoverySnapshot(); return; }
                 DialogResult r = MessageBox.Show(this,
-                    "An unsaved draft from your previous session (" + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + ") was found.
-
-Would you like to restore it?",
+                    "An unsaved draft from your previous session (" + fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") + ") was found.\n\nWould you like to restore it?",
                     "Recover Unsaved Draft — Ezhuth Editor", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (r == DialogResult.Yes)
                 {
@@ -1385,8 +1383,7 @@ Would you like to restore it?",
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "Word (.docx) export failed:
-" + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, "Word (.docx) export failed:\n" + ex.Message, "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }

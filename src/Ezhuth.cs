@@ -1078,9 +1078,7 @@ namespace Ezhuth
                 {
                     for (int i = 0; i < _clipHistory.Count; i++)
                     {
-                        string preview = _clipHistory[i].Replace("
-", " ").Replace("
-", " ");
+                        string preview = _clipHistory[i].Replace("\r\n", " ").Replace("\n", " ");
                         if (preview.Length > 120) preview = preview.Substring(0, 120) + "...";
                         lb.Items.Add(preview);
                     }
@@ -1119,7 +1117,7 @@ namespace Ezhuth
                 btnAscii.Click += delegate
                 {
                     if (lb.SelectedIndex < 0 || lb.SelectedIndex >= _clipHistory.Count) return;
-                    string convTable = Path.Combine(_appDir, "convertor\UnicodetoASCII.txt");
+                    string convTable = Path.Combine(_appDir, "convertor\\UnicodetoASCII.txt");
                     string srcTxt = _clipHistory[lb.SelectedIndex];
                     string outTxt = srcTxt;
                     if (File.Exists(convTable))
