@@ -2,6 +2,22 @@
 
 All notable changes to **എഴുത്ത് (Ezhuth)** are documented in this file.
 
+## [1.7.2] - 2026-12-30
+
+### Fixed
+
+* **Normal Window Layering (No Longer Always-on-Top by Default):** Disabled forced `TopMost` on the Ezhuth floating bar and child dialogs so other Windows apps open cleanly above Ezhuth. Users who want the bar pinned on top can still toggle **Tools → Always on Top** (saved in `ui_state.ini`).
+* **Weekly Auto-Update Check:** Changed automatic startup update checks to run once every **7 days** (manual **Help → Check for Updates...** still checks immediately anytime).
+* **About Dialog Close Button Alignment:** Replaced the misaligned Close button row with a docked bottom footer bar and crisp right-aligned Close button in both `Ezhuth.exe` and `EzhuthEditor.exe`.
+
+### Added
+
+* **Windows Notepad Alternative Features (`EzhuthEditor.exe`):**
+  * Instant startup by loading the 75,017-word `mlmorph` dictionary asynchronously in the background.
+  * Command-line file opening (`EzhuthEditor.exe "file.txt"`) and drag-and-drop file opening.
+  * Classic Notepad shortcuts: **Go To Line (`Ctrl+G`)**, **Insert Time/Date (`F5`)**, **Format → Word Wrap**, and live **`Ln X, Col Y | UTF-8`** status bar indicator.
+  * Optional Windows Explorer integration in `Ezhuth-Setup-Windows.exe`: **"Edit with Ezhuth Editor"** right-click menu and optional `.txt` file association.
+
 ## [1.7.1] - 2026-12-30
 
 ### Added

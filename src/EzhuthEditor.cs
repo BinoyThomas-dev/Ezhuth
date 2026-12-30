@@ -1,6 +1,6 @@
-// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.7.1 - High-DPI Modern Malayalam & English Unicode Editor
+// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.7.2 - High-DPI Modern Malayalam & English Unicode Editor
 // Developed by Binoy Thomas | MIT License
-// New in v1.7.1:
+// New in v1.7.2:
 // - Offline Malayalam & English Spell + Grammar + Orthography Checker (F7)
 // - Optional AI Proofread & Grammar Assist (Local Ollama or Gemini API — 100% opt-in)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -185,13 +185,18 @@ namespace Ezhuth
         }
         private int S(int px) { return (int)Math.Round(px * _dpiScale); }
 
-        public EzhuthEditorForm()
+        public EzhuthEditorForm(string startupFilePath)
         {
             _dpiScale = GetSystemDpiScale();
             _appDir = AppDomain.CurrentDomain.BaseDirectory;
             _logoImage = LoadLogoImage(_appDir);
             _checker = new SpellGrammarChecker();
-            _checker.LoadDictionaries(Path.Combine(_appDir, "dict"));
+            System.Threading.Thread dictThread = new System.Threading.Thread(delegate()
+            {
+                try { _checker.LoadDictionaries(Path.Combine(_appDir, "dict")); } catch { }
+            });
+            dictThread.IsBackground = true;
+            dictThread.Start();
 
             int.TryParse(ConfigurationManager.AppSettings["Totalwordlimit"], out _wordLimit);
             string defaultFont = ConfigurationManager.AppSettings["Editorfont"] ?? "Manjari";
@@ -210,7 +215,7 @@ namespace Ezhuth
             if (int.TryParse(ConfigurationManager.AppSettings["AutoSaveIntervalMinutes"], out parsedInt) && parsedInt >= 1 && parsedInt <= 60)
                 _autoSaveIntervalMinutes = parsedInt;
 
-            Text = "Ezhuth Editor (എഴുത്ത്) v1.7.1 — Open Source Malayalam & English Editor";
+            Text = "Ezhuth Editor (എഴുത്ത്) v1.7.2 — Open Source Malayalam & English Editor";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             DoubleBuffered = true;
@@ -284,6 +289,18 @@ namespace Ezhuth
             _editor.BorderStyle = BorderStyle.None;
             _editor.AcceptsTab = true;
             _editor.DetectUrls = false;
+            _editor.WordWrap = true;
+            _editor.AllowDrop = true;
+            _editor.DragEnter += delegate(object s, DragEventArgs de)
+            {
+                if (de.Data.GetDataPresent(DataFormats.FileDrop)) de.Effect = DragDropEffects.Copy;
+            };
+            _editor.DragDrop += delegate(object s, DragEventArgs de)
+            {
+                string[] files = de.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files != null && files.Length > 0 && File.Exists(files[0])) LoadDocumentFromPath(files[0]);
+            };
+            _editor.SelectionChanged += delegate { UpdateStats(); };
             _editor.Font = CreateSafeFont(defaultFont, defaultSize);
             _editor.TextChanged += delegate
             {
@@ -322,7 +339,13 @@ namespace Ezhuth
             if (_autoSaveEnabled) _autoSaveTimer.Start();
 
             FormClosing += OnEditorFormClosing;
-            Shown += delegate { CheckCrashRecovery(); };
+            Shown += delegate
+            {
+                if (!string.IsNullOrEmpty(startupFilePath) && File.Exists(startupFilePath))
+                    LoadDocumentFromPath(startupFilePath);
+                else
+                    CheckCrashRecovery();
+            };
             ApplyTheme(_currentTheme, false);
             UpdateAutoSaveUi();
             UpdateStats();
@@ -643,6 +666,8 @@ namespace Ezhuth
             mEdit.DropDownItems.Add(new ToolStripSeparator());
             mEdit.DropDownItems.Add(MakeItem("Select &All", Keys.Control | Keys.A, delegate { _editor.SelectAll(); }));
             mEdit.DropDownItems.Add(MakeItem("&Find && Replace...", Keys.Control | Keys.H, delegate { ShowFindReplaceDialog(); }));
+            mEdit.DropDownItems.Add(MakeItem("&Go To Line...", Keys.Control | Keys.G, delegate { ShowGoToLineDialog(); }));
+            mEdit.DropDownItems.Add(MakeItem("Time/&Date", Keys.F5, delegate { _editor.SelectedText = DateTime.Now.ToString("HH:mm dd-MM-yyyy"); }));
 
             ToolStripMenuItem mView = new ToolStripMenuItem("&View");
             ToolStripMenuItem mTheme = new ToolStripMenuItem("&Focus Theme");
@@ -663,6 +688,11 @@ namespace Ezhuth
             mAlign.DropDownItems.Add("&Left", null, delegate { _editor.SelectionAlignment = HorizontalAlignment.Left; });
             mAlign.DropDownItems.Add("&Centre", null, delegate { _editor.SelectionAlignment = HorizontalAlignment.Center; });
             mAlign.DropDownItems.Add("&Right", null, delegate { _editor.SelectionAlignment = HorizontalAlignment.Right; });
+            ToolStripMenuItem mWrap = new ToolStripMenuItem("&Word Wrap");
+            mWrap.Checked = true;
+            mWrap.Click += delegate { _editor.WordWrap = !_editor.WordWrap; mWrap.Checked = _editor.WordWrap; };
+            mFormat.DropDownItems.Add(mWrap);
+            mFormat.DropDownItems.Add(new ToolStripSeparator());
             mFormat.DropDownItems.Add(mAlign);
 
             ToolStripMenuItem mStyle = new ToolStripMenuItem("Font &Style");
@@ -1159,7 +1189,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.7.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.7.2", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Unicode Editor", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -1188,18 +1218,40 @@ namespace Ezhuth
                 lnk.LinkClicked += delegate { try { Process.Start(DeveloperLinkedInUrl); } catch { } };
                 root.Controls.Add(lnk);
 
-                LinkLabel lnkSmc = new LinkLabel() { Text = "Spell Checker (mlmorph / SMC): " + SpellGrammarChecker.MlMorphUrl, Font = new Font("Segoe UI", 9f), AutoSize = true, Margin = new Padding(0, 0, 0, S(12)) };
+                LinkLabel lnkSmc = new LinkLabel() { Text = "Spell Checker (mlmorph / SMC): " + SpellGrammarChecker.MlMorphUrl, Font = new Font("Segoe UI", 9f), AutoSize = true, Margin = new Padding(0, 0, 0, S(6)) };
                 lnkSmc.LinkClicked += delegate { try { Process.Start(SpellGrammarChecker.MlMorphUrl); } catch { } };
                 root.Controls.Add(lnkSmc);
 
-                Panel btnRow = new Panel() { Width = contentW, Height = S(34) };
-                Button btnClose = new Button() { Text = "Close", Font = new Font("Segoe UI", 9f), DialogResult = DialogResult.OK, Size = new Size(S(88), S(30)), Location = new Point(contentW - S(88), 0) };
-                btnRow.Controls.Add(btnClose);
-                root.Controls.Add(btnRow);
+                Panel footer = new Panel() { Dock = DockStyle.Bottom, Height = S(52), BackColor = Color.FromArgb(248, 250, 252) };
+                footer.Paint += delegate(object s, PaintEventArgs pe)
+                {
+                    using (Pen p = new Pen(Color.FromArgb(226, 232, 240), 1f))
+                        pe.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
+                };
+                Button btnClose = new Button()
+                {
+                    Text = "Close",
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(14, 138, 107),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    DialogResult = DialogResult.OK,
+                    Size = new Size(S(92), S(32)),
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                    Cursor = Cursors.Hand
+                };
+                btnClose.FlatAppearance.BorderSize = 0;
+                footer.Controls.Add(btnClose);
 
+                dlg.Padding = new Padding(0);
+                root.Padding = new Padding(S(20), S(18), S(20), S(8));
                 dlg.Controls.Add(root);
+                dlg.Controls.Add(footer);
                 dlg.AcceptButton = btnClose;
-                dlg.ClientSize = new Size(S(560), S(425));
+                dlg.CancelButton = btnClose;
+                dlg.TopMost = false;
+                dlg.ClientSize = new Size(S(560), S(420));
+                btnClose.Location = new Point(dlg.ClientSize.Width - btnClose.Width - S(20), S(10));
                 dlg.ShowDialog(this);
             }
         }
@@ -1631,25 +1683,87 @@ namespace Ezhuth
             _statusFile.Text = "Saved: " + Path.GetFileName(_currentFilePath);
         }
 
+        private void LoadDocumentFromPath(string path)
+        {
+            try
+            {
+                if (path.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase))
+                    _editor.LoadFile(path, RichTextBoxStreamType.RichText);
+                else
+                    _editor.Text = File.ReadAllText(path, Encoding.UTF8);
+                _currentFilePath = path;
+                _isDirty = false;
+                _statusFile.Text = Path.GetFileName(path);
+                if (_macHeaderPanel != null) _macHeaderPanel.Invalidate();
+                UpdateStats();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not open file:\n" + ex.Message, "Open File — Ezhuth Editor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ShowGoToLineDialog()
+        {
+            using (Form dlg = new Form())
+            {
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                dlg.Text = "Go To Line — Ezhuth Editor";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(S(280), S(115));
+                if (Icon != null) dlg.Icon = Icon;
+
+                Label lbl = new Label() { Text = "Line number:", Location = new Point(S(14), S(14)), AutoSize = true };
+                TextBox txt = new TextBox() { Location = new Point(S(14), S(36)), Width = S(248), Text = (_editor.GetLineFromCharIndex(_editor.SelectionStart) + 1).ToString() };
+                Button ok = new Button() { Text = "Go To", DialogResult = DialogResult.OK, Location = new Point(S(104), S(72)), Size = new Size(S(76), S(28)) };
+                Button cancel = new Button() { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(S(186), S(72)), Size = new Size(S(76), S(28)) };
+                dlg.Controls.AddRange(new Control[] { lbl, txt, ok, cancel });
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    int lineNo;
+                    if (int.TryParse(txt.Text.Trim(), out lineNo) && lineNo >= 1)
+                    {
+                        int target = Math.Min(lineNo - 1, Math.Max(0, _editor.Lines.Length - 1));
+                        int charIdx = _editor.GetFirstCharIndexFromLine(target);
+                        if (charIdx >= 0)
+                        {
+                            _editor.SelectionStart = charIdx;
+                            _editor.SelectionLength = 0;
+                            _editor.ScrollToCaret();
+                        }
+                    }
+                }
+            }
+        }
+
         private void UpdateStats()
         {
             string t = _editor.Text;
             int words = t.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
-            int totalSec = (int)Math.Round(words * 60.0 / 135.0); // ~135 wpm Malayalam broadcast/reading pace
+            int totalSec = (int)Math.Round(words * 60.0 / 135.0);
             string readTime = totalSec >= 60
                 ? string.Format("~{0}m {1}s read", totalSec / 60, totalSec % 60)
                 : string.Format("~{0}s read", totalSec);
+            int pos = _editor.SelectionStart;
+            int ln = _editor.GetLineFromCharIndex(pos) + 1;
+            int col = pos - _editor.GetFirstCharIndexOfCurrentLine() + 1;
             string limitNote = _wordLimit > 0 ? string.Format(" / {0}", _wordLimit) : "";
-            _statusStats.Text = string.Format("Words: {0}{1}  |  {2}  |  Chars: {3}", words, limitNote, readTime, t.Length);
+            _statusStats.Text = string.Format("Ln {0}, Col {1}  |  Words: {2}{3}  |  {4}  |  UTF-8", ln, col, words, limitNote, readTime);
         }
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new EzhuthEditorForm());
+            string openFile = (args != null && args.Length > 0) ? args[0] : null;
+            Application.Run(new EzhuthEditorForm(openFile));
         }
     }
 }

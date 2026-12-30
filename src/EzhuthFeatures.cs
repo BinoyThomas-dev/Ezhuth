@@ -776,7 +776,7 @@ namespace Ezhuth
         {
             if (!IsAutoCheckEnabled()) return;
             DateTime last = GetLastCheckUtc();
-            if ((DateTime.UtcNow - last).TotalHours < 24.0) return;
+            if ((DateTime.UtcNow - last).TotalDays < 7.0) return;
 
             Thread t = new Thread(delegate()
             {

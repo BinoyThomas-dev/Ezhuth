@@ -1,6 +1,6 @@
-// Ezhuth (എഴുത്ത്) v1.7.1 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
+// Ezhuth (എഴുത്ത്) v1.7.2 - Compact DPI-Scaled Floating Bar & System Tray Typing Utility
 // Developed by Binoy Thomas | Open Source Software (MIT License)
-// New in v1.7.1:
+// New in v1.7.2:
 // - Per-App Language Memory (auto-remembers Malayalam vs English per app window)
 // - Global Quick Snippets / Text Expander (type ;krl + Space -> കേരളം anywhere on Windows)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -299,7 +299,8 @@ namespace Ezhuth
 
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
-            TopMost = true;
+            string sTop;
+            TopMost = (uiState.TryGetValue("AlwaysOnTop", out sTop) && sTop == "1");
             ShowInTaskbar = true;
             DoubleBuffered = true;
             SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
@@ -743,7 +744,7 @@ namespace Ezhuth
 
             _mnuAlwaysOnTop = new ToolStripMenuItem("&Always on Top");
             _mnuAlwaysOnTop.Checked = TopMost;
-            _mnuAlwaysOnTop.Click += delegate { TopMost = !TopMost; _mnuAlwaysOnTop.Checked = TopMost; };
+            _mnuAlwaysOnTop.Click += delegate { TopMost = !TopMost; _mnuAlwaysOnTop.Checked = TopMost; SaveUiState(); };
             mTools.DropDownItems.Add(_mnuAlwaysOnTop);
             mTools.DropDownItems.Add("Bundled Open-Source &Fonts Folder", null, delegate { LaunchFile("fonts"); });
 
@@ -809,7 +810,7 @@ namespace Ezhuth
             _keymapPopup.AutoScaleMode = AutoScaleMode.None;
             _keymapPopup.Text = "Ezhuth Quick Keymap — " + GetShortLayoutName() + " (Press F12 to hide)";
             _keymapPopup.FormBorderStyle = FormBorderStyle.FixedToolWindow;
-            _keymapPopup.TopMost = true;
+            _keymapPopup.TopMost = TopMost;
             _keymapPopup.StartPosition = FormStartPosition.Manual;
             _keymapPopup.ClientSize = new Size(S(560), S(230));
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
@@ -936,7 +937,7 @@ namespace Ezhuth
                 dlg.FormBorderStyle = FormBorderStyle.FixedToolWindow;
                 dlg.StartPosition = FormStartPosition.CenterScreen;
                 dlg.ClientSize = new Size(S(360), S(240));
-                dlg.TopMost = true;
+                dlg.TopMost = false;
                 if (_baseAppIcon != null) dlg.Icon = _baseAppIcon;
 
                 FlowLayoutPanel fp = new FlowLayoutPanel() { Dock = DockStyle.Fill, Padding = new Padding(S(8)), AutoScroll = true };
@@ -982,6 +983,7 @@ namespace Ezhuth
             state["Width"] = (_miniPillMode ? _fullBarW : ClientSize.Width).ToString();
             state["MiniPill"] = _miniPillMode ? "1" : "0";
             state["ToggleKey"] = _toggleKeyName;
+            state["AlwaysOnTop"] = TopMost ? "1" : "0";
             EzhuthUiState.Save(state);
         }
 
@@ -1198,7 +1200,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.7.1", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth (എഴുത്ത്) v1.7.2", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, Px(4), 0, Px(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Typing Utility", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -1229,18 +1231,40 @@ namespace Ezhuth
                 lnk.LinkClicked += delegate { try { Process.Start(DeveloperLinkedInUrl); } catch { } };
                 root.Controls.Add(lnk);
 
-                LinkLabel lnkSmc = new LinkLabel() { Text = "Spell Checker (mlmorph / SMC): " + SpellGrammarChecker.MlMorphUrl, Font = new Font("Segoe UI", 9f), AutoSize = true, Margin = new Padding(0, 0, 0, Px(12)) };
+                LinkLabel lnkSmc = new LinkLabel() { Text = "Spell Checker (mlmorph / SMC): " + SpellGrammarChecker.MlMorphUrl, Font = new Font("Segoe UI", 9f), AutoSize = true, Margin = new Padding(0, 0, 0, Px(6)) };
                 lnkSmc.LinkClicked += delegate { try { Process.Start(SpellGrammarChecker.MlMorphUrl); } catch { } };
                 root.Controls.Add(lnkSmc);
 
-                Panel btnRow = new Panel() { Width = contentW, Height = Px(34) };
-                Button btnClose = new Button() { Text = "Close", Font = new Font("Segoe UI", 9f), DialogResult = DialogResult.OK, Size = new Size(Px(88), Px(30)), Location = new Point(contentW - Px(88), 0) };
-                btnRow.Controls.Add(btnClose);
-                root.Controls.Add(btnRow);
+                Panel footer = new Panel() { Dock = DockStyle.Bottom, Height = Px(52), BackColor = Color.FromArgb(248, 250, 252) };
+                footer.Paint += delegate(object s, PaintEventArgs pe)
+                {
+                    using (Pen p = new Pen(Color.FromArgb(226, 232, 240), 1f))
+                        pe.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
+                };
+                Button btnClose = new Button()
+                {
+                    Text = "Close",
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(14, 138, 107),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    DialogResult = DialogResult.OK,
+                    Size = new Size(Px(92), Px(32)),
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                    Cursor = Cursors.Hand
+                };
+                btnClose.FlatAppearance.BorderSize = 0;
+                footer.Controls.Add(btnClose);
 
+                dlg.Padding = new Padding(0);
+                root.Padding = new Padding(Px(20), Px(18), Px(20), Px(8));
                 dlg.Controls.Add(root);
+                dlg.Controls.Add(footer);
                 dlg.AcceptButton = btnClose;
-                dlg.ClientSize = new Size(Px(560), Px(435));
+                dlg.CancelButton = btnClose;
+                dlg.TopMost = false;
+                dlg.ClientSize = new Size(Px(560), Px(430));
+                btnClose.Location = new Point(dlg.ClientSize.Width - btnClose.Width - Px(20), Px(10));
                 dlg.ShowDialog(owner);
             }
         }
