@@ -2,6 +2,15 @@
 
 All notable changes to **എഴുത്ത് (Ezhuth)** are documented in this file.
 
+## [1.8.0] - 2027-01-01
+
+### Added
+
+* **Microsoft Store MSIX Packaging (`Ezhuth-Store.msix`):** Added `packaging/msix/AppxManifest.xml`, 7 Store tile PNG assets, `packaging/msix/build_msix.ps1`, and `STORE_SUBMISSION_GUIDE.md`. GitHub Actions now automatically compiles a Store-compliant MSIX package (`/define:STORE_BUILD`) alongside `Ezhuth-Setup-Windows.exe` and `Ezhuth-Windows-Standalone.zip`.
+* **Store-Safe Writable Paths:** User `snippets.ini` and `custom_words.txt` now initialize and save in `%LOCALAPPDATA%\Ezhuth\` (seeded from bundled defaults on first run) so MSIX installs never hit read-only directory errors.
+* **Store Compliance Guard (`STORE_BUILD`):**
+* **Security Hardening:** Added strict HTTPS & GitHub host allow-listing (`IsTrustedGitHubUrl`), SHA-256 checksum verification (`SHA256SUMS.txt`), Zip-Slip path-traversal protection during auto-update extraction, `SetDefaultDllDirectories` DLL-hijacking protection, `LaunchFile`/`LaunchLocal` path containment checks, XML-escaped MSIX manifest patching, and automated `SHA256SUMS.txt` publishing in GitHub Actions. Hides the third-party GitHub self-updater inside Microsoft Store MSIX builds while keeping One-Click Auto-Update enabled in GitHub `.exe`/ZIP releases.
+
 ## [1.7.2] - 2026-12-30
 
 ### Fixed

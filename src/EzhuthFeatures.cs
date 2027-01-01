@@ -184,7 +184,16 @@ namespace Ezhuth
             _mlBuckets.Clear();
             _enWords.Clear();
             _customWords.Clear();
-            _customPath = Path.Combine(dictDir, "custom_words.txt");
+            string userDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ezhuth");
+            try { if (!Directory.Exists(userDataDir)) Directory.CreateDirectory(userDataDir); } catch { }
+            string bundledCustom = Path.Combine(dictDir, "custom_words.txt");
+            _customPath = Path.Combine(userDataDir, "custom_words.txt");
+            try
+            {
+                if (!File.Exists(_customPath) && File.Exists(bundledCustom))
+                    File.Copy(bundledCustom, _customPath, false);
+            }
+            catch { _customPath = bundledCustom; }
 
             LoadWordList(Path.Combine(dictDir, "ml_words.txt"), _mlWords);
             LoadWordList(Path.Combine(dictDir, "en_words.txt"), _enWords);
@@ -562,6 +571,7 @@ namespace Ezhuth
         public Version ParsedVersion;
         public string ReleaseUrl;
         public string DownloadUrl;
+        public string ChecksumsUrl;
         public string ReleaseNotes;
     }
 
@@ -755,12 +765,13 @@ namespace Ezhuth
             if (string.IsNullOrEmpty(info.ReleaseNotes))
                 info.ReleaseNotes = "A new version of Ezhuth is ready to install.";
 
-            // Prefer Ezhuth-Windows-Standalone.zip or any .zip release asset
+            // Prefer Ezhuth-Windows-Standalone.zip on trusted GitHub HTTPS hosts only
             MatchCollection assets = Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.zip)\"", RegexOptions.IgnoreCase);
             string bestZip = null;
             foreach (Match am in assets)
             {
                 string u = UnescapeJsonString(am.Groups[1].Value);
+                if (!IsTrustedGitHubUrl(u)) continue;
                 if (bestZip == null) bestZip = u;
                 if (u.IndexOf("Windows", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
@@ -769,6 +780,14 @@ namespace Ezhuth
                 }
             }
             info.DownloadUrl = bestZip;
+
+            // Discover optional SHA256SUMS.txt asset for integrity verification
+            Match mSha = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*SHA256SUMS\\.txt)\"", RegexOptions.IgnoreCase);
+            if (mSha.Success)
+            {
+                string shaUrl = UnescapeJsonString(mSha.Groups[1].Value);
+                if (IsTrustedGitHubUrl(shaUrl)) info.ChecksumsUrl = shaUrl;
+            }
             return info;
         }
 
@@ -869,6 +888,57 @@ namespace Ezhuth
             }
         }
 
+        public static bool IsTrustedGitHubUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
+            if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+            string host = (uri.Host ?? "").ToLowerInvariant();
+            return host == "github.com"
+                || host == "objects.githubusercontent.com"
+                || host == "release-assets.githubusercontent.com";
+        }
+
+        private static string ComputeFileSha256Hex(string filePath)
+        {
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream fs = File.OpenRead(filePath))
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private static bool VerifySha256IfAvailable(string zipPath, string downloadUrl, string checksumsUrl)
+        {
+            if (string.IsNullOrEmpty(checksumsUrl) || !IsTrustedGitHubUrl(checksumsUrl))
+                return true; // No checksums file published for this release
+            string sumsText;
+            using (WebClient wc = new WebClient())
+            {
+                wc.Headers.Add("User-Agent", "Ezhuth-Updater/" + GetCurrentVersionString());
+                sumsText = wc.DownloadString(checksumsUrl);
+            }
+            string expectedName = Path.GetFileName(new Uri(downloadUrl).AbsolutePath);
+            string expectedHash = null;
+            foreach (string rawLine in (sumsText ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Match m = Regex.Match(rawLine.Trim(), "^([A-Fa-f0-9]{64})\\s+\\*?(.+)" + (char)36);
+                if (m.Success && string.Equals(m.Groups[2].Value.Trim(), expectedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    expectedHash = m.Groups[1].Value.ToLowerInvariant();
+                    break;
+                }
+            }
+            if (string.IsNullOrEmpty(expectedHash)) return true;
+            string actualHash = ComputeFileSha256Hex(zipPath);
+            return string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+        }
+
         private static string PsEscape(string s)
         {
             return (s ?? "").Replace("'", "''");
@@ -963,7 +1033,7 @@ namespace Ezhuth
                     Size = new Size(Px(130), Px(32)),
                     Cursor = Cursors.Hand
                 };
-                btnGitHub.Click += delegate { try { Process.Start(info.ReleaseUrl); } catch { } };
+                btnGitHub.Click += delegate { if (IsTrustedGitHubUrl(info.ReleaseUrl)) { try { Process.Start(info.ReleaseUrl); } catch { } } };
 
                 Button btnLater = new Button()
                 {
@@ -1037,6 +1107,12 @@ namespace Ezhuth
                             if (!fi.Exists || fi.Length < 10240)
                                 throw new Exception("Downloaded package is incomplete.");
 
+                            lblStatus.Text = "Verifying package integrity (SHA-256)...";
+                            if (!VerifySha256IfAvailable(zipPath, info.DownloadUrl, info.ChecksumsUrl))
+                            {
+                                try { File.Delete(zipPath); } catch { }
+                                throw new Exception("SHA-256 integrity verification failed! Update aborted.");
+                            }
                             lblStatus.Text = "Applying update and restarting Ezhuth...";
                             LaunchUpdaterScriptAndExit(workDir, zipPath, relaunchExeName);
                         }
@@ -1074,7 +1150,7 @@ namespace Ezhuth
             string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             string extractDir = Path.Combine(workDir, "extracted");
             string scriptPath = Path.Combine(workDir, "apply_update.ps1");
-            string exeName = string.IsNullOrEmpty(relaunchExeName) ? "Ezhuth.exe" : relaunchExeName;
+            string exeName = string.Equals(relaunchExeName, "EzhuthEditor.exe", StringComparison.OrdinalIgnoreCase) ? "EzhuthEditor.exe" : "Ezhuth.exe";
 
             StringBuilder ps = new StringBuilder();
             ps.AppendLine("$ErrorActionPreference = 'Stop'");
@@ -1091,7 +1167,22 @@ namespace Ezhuth
             ps.AppendLine("    Start-Sleep -Milliseconds 400");
             ps.AppendLine("}");
             ps.AppendLine("Unblock-File -Path $zipPath -ErrorAction SilentlyContinue");
-            ps.AppendLine("Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force");
+            ps.AppendLine("Add-Type -AssemblyName System.IO.Compression.FileSystem");
+            ps.AppendLine("New-Item -ItemType Directory -Path $extractDir -Force | Out-Null");
+            ps.AppendLine("$fullDest = [System.IO.Path]::GetFullPath($extractDir).TrimEnd('\\') + '\\'");
+            ps.AppendLine("$zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)");
+            ps.AppendLine("try {");
+            ps.AppendLine("    foreach ($entry in $zip.Entries) {");
+            ps.AppendLine("        $target = [System.IO.Path]::GetFullPath((Join-Path $extractDir $entry.FullName))");
+            ps.AppendLine("        if (-not $target.StartsWith($fullDest, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Blocked unsafe archive path traversal entry.' }");
+            ps.AppendLine("        if ([string]::IsNullOrEmpty($entry.Name)) { New-Item -ItemType Directory -Path $target -Force | Out-Null }");
+            ps.AppendLine("        else {");
+            ps.AppendLine("            $parent = Split-Path -Path $target -Parent");
+            ps.AppendLine("            if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }");
+            ps.AppendLine("            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)");
+            ps.AppendLine("        }");
+            ps.AppendLine("    }");
+            ps.AppendLine("} finally { $zip.Dispose() }");
             ps.AppendLine("$srcRoot = $extractDir");
             ps.AppendLine("if (Test-Path (Join-Path $extractDir 'Ezhuth\\Ezhuth.exe')) { $srcRoot = Join-Path $extractDir 'Ezhuth' }");
             ps.AppendLine("$preserve = @('snippets.ini', 'dict\\custom_words.txt')");

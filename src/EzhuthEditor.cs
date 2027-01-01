@@ -1,6 +1,6 @@
-// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.7.2 - High-DPI Modern Malayalam & English Unicode Editor
+// Ezhuth Editor (എഴുത്ത് എഡിറ്റർ) v1.8.0 - High-DPI Modern Malayalam & English Unicode Editor
 // Developed by Binoy Thomas | MIT License
-// New in v1.7.2:
+// New in v1.8.0:
 // - Offline Malayalam & English Spell + Grammar + Orthography Checker (F7)
 // - Optional AI Proofread & Grammar Assist (Local Ollama or Gemini API — 100% opt-in)
 // - One-Click Clean Copy (Unicode 5.1+ Malayalam normalizer)
@@ -117,6 +117,9 @@ namespace Ezhuth
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetDefaultDllDirectories(uint directoryFlags);
+
         [DllImport("user32.dll")]
         private static extern bool ReleaseCapture();
 
@@ -215,7 +218,7 @@ namespace Ezhuth
             if (int.TryParse(ConfigurationManager.AppSettings["AutoSaveIntervalMinutes"], out parsedInt) && parsedInt >= 1 && parsedInt <= 60)
                 _autoSaveIntervalMinutes = parsedInt;
 
-            Text = "Ezhuth Editor (എഴുത്ത്) v1.7.2 — Open Source Malayalam & English Editor";
+            Text = "Ezhuth Editor (എഴുത്ത്) v1.8.0 — Open Source Malayalam & English Editor";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             DoubleBuffered = true;
@@ -781,6 +784,7 @@ namespace Ezhuth
             mHelp.DropDownItems.Add(mKbdHelp);
             mHelp.DropDownItems.Add("Open Source &License (MIT)", null, delegate { LaunchLocal("LICENSE"); });
             mHelp.DropDownItems.Add(new ToolStripSeparator());
+#if !STORE_BUILD
             mHelp.DropDownItems.Add("Check for &Updates...", null,
                 delegate { EzhuthUpdater.CheckNowAsync(this, Icon, _dpiScale, "EzhuthEditor.exe"); });
             ToolStripMenuItem mAutoUpdate = new ToolStripMenuItem("Check for Updates on Startup");
@@ -792,6 +796,7 @@ namespace Ezhuth
             };
             mHelp.DropDownItems.Add(mAutoUpdate);
             mHelp.DropDownItems.Add(new ToolStripSeparator());
+#endif
             mHelp.DropDownItems.Add("&About Ezhuth (എഴുത്ത്)...", null, delegate { ShowEditorAboutDialog(); });
 
             ms.Items.AddRange(new ToolStripItem[] { mFile, mEdit, mView, mFormat, mTools, mConv, mSettings, mHelp });
@@ -1161,7 +1166,10 @@ namespace Ezhuth
 
         private void LaunchLocal(string relPath)
         {
-            string full = Path.Combine(_appDir, relPath);
+            if (string.IsNullOrEmpty(relPath)) return;
+            string rootFull = Path.GetFullPath(_appDir).TrimEnd('\\') + "\\";
+            string full = Path.GetFullPath(Path.Combine(_appDir, relPath));
+            if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return;
             if (File.Exists(full) || Directory.Exists(full)) { try { Process.Start(full); } catch { } }
         }
 
@@ -1189,7 +1197,7 @@ namespace Ezhuth
                 hdr.Controls.Add(pic, 0, 0);
                 hdr.SetRowSpan(pic, 2);
 
-                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.7.2", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
+                Label lblTitle = new Label() { Text = "Ezhuth Editor (എഴുത്ത്) v1.8.0", Font = new Font("Segoe UI", 13f, FontStyle.Bold), ForeColor = Color.FromArgb(10, 61, 98), AutoSize = true, UseMnemonic = false, Margin = new Padding(0, S(4), 0, S(2)) };
                 Label lblSub = new Label() { Text = "Open-Source Malayalam & English Unicode Editor", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(14, 138, 107), AutoSize = true, UseMnemonic = false };
                 hdr.Controls.Add(lblTitle, 1, 0);
                 hdr.Controls.Add(lblSub, 1, 1);
@@ -1759,6 +1767,7 @@ namespace Ezhuth
         [STAThread]
         public static void Main(string[] args)
         {
+            try { SetDefaultDllDirectories(0x00000800u); } catch { }
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

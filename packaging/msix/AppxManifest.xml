@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 rescap">
+
+  <!--
+    BEFORE UPLOADING TO MICROSOFT PARTNER CENTER:
+    Replace Identity Name and Publisher with the exact values shown in your app's
+    Partner Center -> Product management -> Product identity page.
+  -->
+  <Identity
+    Name="BlueMoonFoundation.Ezhuth"
+    Publisher="CN=REPLACE_WITH_PARTNER_CENTER_PUBLISHER_CN"
+    Version="1.8.0.0"
+    ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>Ezhuth</DisplayName>
+    <PublisherDisplayName>Blue Moon foundation</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Free open-source Malayalam and English typing utility and Unicode text editor with 5 keyboard layouts, 75,000+ word offline mlmorph spell checker, Teleprompter Mode, and Clean Copy.</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="ml-in" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Ezhuth" Executable="Ezhuth.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Ezhuth"
+        Description="Malayalam &amp; English Typing Utility (Script, InScript, Phonetic, Typewriter, GIST)"
+        BackgroundColor="#0A3D62"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Ezhuth">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#F8FAFC" />
+      </uap:VisualElements>
+    </Application>
+
+    <Application Id="EzhuthEditor" Executable="EzhuthEditor.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Ezhuth Editor"
+        Description="Fast Open-Source Malayalam &amp; English Unicode Editor (Notepad Alternative)"
+        BackgroundColor="#0E8A6B"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Ezhuth Editor">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#F8FAFC" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="ezhuthtext">
+            <uap:DisplayName>Text &amp; Rich Text Document</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.txt</uap:FileType>
+              <uap:FileType>.rtf</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

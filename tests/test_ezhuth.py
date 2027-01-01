@@ -122,6 +122,17 @@ def test_v14_fixes_icon_dpi_richedit50w_and_csharp():
     ml_dict = [l.strip() for l in open(os.path.join(ROOT, "dict/ml_words.txt"), "r", encoding="utf-8") if l.strip() and not l.startswith("#")]
     assert len(ml_dict) >= 70000, f"Expected full mlmorph lexicon (>=70k words), got {len(ml_dict)}"
     assert os.path.exists(os.path.join(ROOT, "dict/MLMORPH_LICENSE.txt"))
+
+    assert os.path.exists(os.path.join(ROOT, "packaging/msix/AppxManifest.xml"))
+    assert os.path.exists(os.path.join(ROOT, "packaging/msix/build_msix.ps1"))
+    assert os.path.exists(os.path.join(ROOT, "packaging/msix/Assets/StoreLogo.png"))
+    assert "STORE_BUILD" in main_src and "STORE_BUILD" in ed_src
+    assert "Ezhuth-Store.msix" in wf_src
+
+    assert "IsTrustedGitHubUrl" in feat_src and "VerifySha256IfAvailable" in feat_src
+    assert "Blocked unsafe archive path traversal" in feat_src
+    assert "SetDefaultDllDirectories" in main_src and "SetDefaultDllDirectories" in ed_src
+    assert "SHA256SUMS.txt" in wf_src
     assert "Santhosh Thottingal" in main_src and "Swathanthra Malayalam Computing" in main_src
     assert "Santhosh Thottingal" in ed_src and "Swathanthra Malayalam Computing" in ed_src
 
@@ -170,4 +181,4 @@ if __name__ == "__main__":
     test_script_f1_conjuncts_regression()
     test_converters()
     test_v14_fixes_icon_dpi_richedit50w_and_csharp()
-    print("\nALL EZHUTH v1.7.1 VERIFICATION TESTS PASSED!")
+    print("\nALL EZHUTH v1.8.0 VERIFICATION TESTS PASSED!")
